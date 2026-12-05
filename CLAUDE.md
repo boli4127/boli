@@ -46,8 +46,28 @@
 - 记账表单的客户选择器（`renderPicker` / `pickClient`）：搜索、选择、添加新客户。客户卡片点开是**客户档案**（`openClientDetail`）：全部账目 + 网站订单（按名字或电话匹配）+ 汇总 + 为TA记一笔。
 - 订单「完成并记账」= 生成一笔 fx：`currency`=客户要的币种（我们付出），`toCurrency`=客户付的币种（我们收进）。
 
+## Есхат Cargo（物流记账，2026-12-05 新增，`cargo/` 文件夹）
+用户要求：物流网站（不查物流动态）；记物流单号；在**单个客户页面**记货件和重量，用**当时汇率**（每单自己填）算成坚戈，**自动累加客户欠款**；客户付多少就记多少，自动减；要付哪个**仓库**多少钱；货件单价（美元）；**利润（美元）**单独页面自动算；**每一处都能写备注**；**每次操作都有数据记录**防丢失；**账号密码登录**；名字 **Есхат Cargo**，设计独特吸引人；**欠款客户集中显示**；**每月报表**。
+
+| 文件 | 作用 |
+|---|---|
+| `cargo/index.html` | 网址 `/boli/cargo/`，只有后台（账号密码登录，和 Boli 同一个 Supabase 账号 / `admins` 表）。读取 `../config.js` |
+| `cargo/cargo.js` | 全部程序。页面（hash 路由）：总览（欠款大看板 + 行李牌样式的欠款客户）/ 客户 / 客户详情（账目流水 + 余额 + 对账单）/ 货件 / 收付款 / 仓库 / 仓库详情 / 利润 / 月报 / 操作记录 + 回收站 / 设置 |
+| `cargo/cargo.css` | 白底 + 深海军蓝 + 集装箱橙，有厚度的 3D 卡片和按钮，不飘动，不用绿色。字体 Unbounded（标题，支持俄文）+ Manrope |
+| `supabase/cargo.sql` | Cargo 的表、触发器、权限；可重复运行 |
+
+- 表：`cargo_clients` / `cargo_warehouses` / `cargo_shipments` / `cargo_payments`：`{id, doc jsonb, deleted, created_at, updated_at}`；`cargo_settings`（`key='main'`）；`cargo_log`（触发器 `cargo_audit` 自动记录每次 create/update/delete/restore 的前后内容，前端只读）。
+- **不允许真正删除**：authenticated 没有 DELETE 权限，删除 = `deleted=true`，回收站可恢复。
+- 货件 doc：`date, clientId, track, goods, pcs, kg, cbm, basis(kg/cbm/pcs), price($/单位), extra($), extraNote, rate(1$=?₸), whId, whBasis, whPrice, whExtra, note`。`calcShip()`：客户应付$ = 数量×price+extra；₸ = round($×rate)；付仓库$ = 数量×whPrice+whExtra；利润$ = 两者之差。
+- 收付款 doc：`kind('client'|'wh'), date, clientId|whId, amount, cur(KZT/USD/CNY), rate, method, note`。客户付款折算成 ₸（rate = 1 该币 = ?₸）；付仓库折算成 $（rate = 1$ = ? 该币）。
+- 客户欠款以 **坚戈** 为准（`clientStats`），支持期初欠款 `opening/openingDate/openingNote`；欠款天数按先进先出算最早未付清的那笔。仓库应付以 **美元** 为准（`whStats`）。
+- 新货件自动带入：该客户上一单的单价/计费方式/仓库/仓库单价；汇率默认最近一单的汇率。
+- 对账单：俄语 / 中文，可选起始日期，打印 / 存 PDF，复制文字发 WhatsApp。
+- 本机副本：每次读取/保存后写 `localStorage.eskhat_cargo_backup`；设置页可下载 JSON 全量备份和欠款表 CSV。
+
 ## 网址
-- 网站（客户和后台同一个网址）：https://li6125791-sudo.github.io/boli/ ，后台从右上角「内部管理登录」进入
+- Есхат Cargo：https://boli4127.github.io/boli/cargo/
+- 网站（客户和后台同一个网址）：https://boli4127.github.io/boli/ （2026-12-05 GitHub 账号改名为 boli4127，仓库现在是 boli4127/boli），后台从右上角「内部管理登录」进入
 - Supabase 控制台：https://supabase.com/dashboard/project/ehltorpszvtuupqwzocg
 
 ## 当前状态（2026-11-26）
@@ -59,6 +79,7 @@
 
 ## 修改时的约定
 - 改完用 Playwright + 假的 supabase 客户端（拦截 jsdelivr 的 supabase-js 和 `config.js`）走一遍：登录 → 发布汇率 → 客户下单 → 后台确认 → 完成并记账。
-- 改数据库：只追加到 `supabase/setup.sql`，保持可重复运行（`if not exists` / `create or replace` / `drop policy if exists`），并提醒用户在 SQL Editor 再运行一次。可用本机 PostgreSQL 16 先测（需要建 `anon` / `authenticated` 角色和 `auth.jwt()` 桩）。
+- Cargo 用同样方法测：登录 → 新仓库 → 新货件（新建客户）→ 客户付款 → 付仓库 → 修改 / 删除 / 回收站恢复 → 操作记录、利润、月报、对账单。
+- 改数据库：Boli 只追加到 `supabase/setup.sql`，Cargo 只改 `supabase/cargo.sql`，保持可重复运行（`if not exists` / `create or replace` / `drop policy if exists`），并提醒用户在 SQL Editor 再运行一次。可用本机 PostgreSQL 16 先测（需要建 `anon` / `authenticated` 角色和 `auth.jwt()` 桩）。
 - 界面文字：后台中文；客户页中 / 俄两套（`L.zh` / `L.ru`）。
 - 提交信息末尾不写模型名。
