@@ -51,7 +51,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `cargo/index.html` | 网址 `/boli/cargo/`，只有后台（账号密码登录，和 Boli 同一个 Supabase 账号 / `admins` 表）。读取 `../config.js` |
+| `cargo/index.html` | 网址 `/boli/cargo/`，只有后台。**独立账号**（用户要求不和 Boli 共用）：登录页填账号 `Eskhat`，`loginEmail()` 换成 Supabase 登录邮箱 `eskhat@eskhat-cargo.local`；权限看 `cargo_admins` 表 / `is_cargo_admin()`，Boli 账号进不来。密码不写在仓库里。读取 `../config.js` |
 | `cargo/cargo.js` | 全部程序。页面（hash 路由）：总览（欠款大看板 + 行李牌样式的欠款客户）/ 客户 / 客户详情（账目流水 + 余额 + 对账单）/ 货件 / 收付款 / 仓库 / 仓库详情 / 利润 / 月报 / 操作记录 + 回收站 / 设置 |
 | `cargo/cargo.css` | 白底 + 深海军蓝 + 集装箱橙，有厚度的 3D 卡片和按钮，不飘动，不用绿色。字体 Unbounded（标题，支持俄文）+ Manrope |
 | `supabase/cargo.sql` | Cargo 的表、触发器、权限；可重复运行 |

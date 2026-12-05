@@ -159,7 +159,7 @@ function renderLogin(err) {
     <div class="stripe"></div>
     ${logoHTML()}
     <h1>欢迎回来</h1><p>请输入账号和密码进入后台 · Вход для администратора</p>
-    <label class="f">账号（邮箱）</label><input class="in" name="email" type="email" autocomplete="username" required>
+    <label class="f">账号</label><input class="in" name="email" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Eskhat" required>
     <div style="height:12px"></div>
     <label class="f">密码</label><input class="in" name="pw" type="password" autocomplete="current-password" required>
     <div style="height:18px"></div>
@@ -169,13 +169,16 @@ function renderLogin(err) {
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const f = e.target, b = $("button", f); b.disabled = true; b.textContent = "登录中…";
     try {
-      const {data, error} = await sb.auth.signInWithPassword({email: f.email.value.trim(), password: f.pw.value});
+      const {data, error} = await sb.auth.signInWithPassword({email: loginEmail(f.email.value), password: f.pw.value});
       if (error) throw error; await enter(data.user);
-    } catch (er) { renderLogin(/invalid/i.test(er.message||"") ? "账号或密码不对" : (er.message || "登录失败")); }
+    } catch (er) { renderLogin(/invalid/i.test(er.message||"") ? "账号或密码不对（注意大小写）" : (er.message || "登录失败")); }
   };
 }
+// 登录页填账号（例如 Eskhat），换成 Supabase 里的登录邮箱；填完整邮箱也可以
+const LOGIN_DOMAIN = "eskhat-cargo.local";
+function loginEmail(v) { v = String(v || "").trim().toLowerCase(); return v.includes("@") ? v : v + "@" + LOGIN_DOMAIN; }
 async function enter(user) {
-  let ok = false; try { ok = await q(sb.rpc("claim_admin")); } catch (e) { console.error(e); }
+  let ok = false; try { ok = await q(sb.rpc("is_cargo_admin")); } catch (e) { console.error(e); }
   if (!ok) { await sb.auth.signOut().catch(() => {}); renderLogin("这个账号没有后台权限。"); return; }
   S.user = user;
   $("#root").innerHTML = '<div class="loading">正在读取数据…</div>';

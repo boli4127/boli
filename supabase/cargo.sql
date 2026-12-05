@@ -2,36 +2,28 @@
 -- Есхат Cargo · 物流记账数据库
 -- 用法：Supabase 控制台 → SQL Editor → New query → 粘贴整个文件 → Run。
 -- 可以重复运行（以后更新版本时再运行一次即可），不会删除已有数据。
--- 和 Boli 账本共用同一个 Supabase 项目和同一个后台账号（admins 表）。
+-- 和 Boli 账本共用同一个 Supabase 项目，但登录账号分开（cargo_admins 表）。
 -- =====================================================================
 
 create extension if not exists pgcrypto;
 
--- ---------- 管理员（与 setup.sql 相同；已存在时不会改动数据） ----------
-create table if not exists public.admins (
+-- ---------- Cargo 专用账号（和 Boli 账本的账号分开） ----------
+-- 网站登录页填「账号 Eskhat」，程序会换成下面这个登录邮箱。
+-- 只有 cargo_admins 里的账号能看、能写 Cargo 的数据；Boli 的账号进不来。
+create table if not exists public.cargo_admins (
   email text primary key
 );
-alter table public.admins enable row level security;
-revoke all on public.admins from anon, authenticated;
+alter table public.cargo_admins enable row level security;
+revoke all on public.cargo_admins from anon, authenticated;
+insert into public.cargo_admins (email) values ('eskhat@eskhat-cargo.local') on conflict do nothing;
 
-create or replace function public.is_admin() returns boolean
+create or replace function public.is_cargo_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
-    select 1 from public.admins
+    select 1 from public.cargo_admins
     where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   );
 $$;
-
-create or replace function public.claim_admin() returns boolean
-language plpgsql security definer set search_path = public as $$
-declare v_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
-begin
-  if v_email = '' then return false; end if;
-  if not exists (select 1 from public.admins) then
-    insert into public.admins (email) values (v_email) on conflict do nothing;
-  end if;
-  return public.is_admin();
-end $$;
 
 -- ---------- 数据表 ----------
 -- 每张表都是 {id, doc(jsonb), deleted, created_at, updated_at}
@@ -162,17 +154,17 @@ begin
     execute format('drop policy if exists cargo_sel on public.%I', t);
     execute format('drop policy if exists cargo_ins on public.%I', t);
     execute format('drop policy if exists cargo_upd on public.%I', t);
-    execute format('create policy cargo_sel on public.%I for select to authenticated using (public.is_admin())', t);
-    execute format('create policy cargo_ins on public.%I for insert to authenticated with check (public.is_admin())', t);
-    execute format('create policy cargo_upd on public.%I for update to authenticated using (public.is_admin()) with check (public.is_admin())', t);
+    execute format('create policy cargo_sel on public.%I for select to authenticated using (public.is_cargo_admin())', t);
+    execute format('create policy cargo_ins on public.%I for insert to authenticated with check (public.is_cargo_admin())', t);
+    execute format('create policy cargo_upd on public.%I for update to authenticated using (public.is_cargo_admin()) with check (public.is_cargo_admin())', t);
   end loop;
 end $$;
 
 drop policy if exists cargo_sel on public.cargo_log;
-create policy cargo_sel on public.cargo_log for select to authenticated using (public.is_admin());
+create policy cargo_sel on public.cargo_log for select to authenticated using (public.is_cargo_admin());
 
-grant execute on function public.is_admin() to authenticated;
-grant execute on function public.claim_admin() to authenticated;
+revoke execute on function public.is_cargo_admin() from anon;
+grant execute on function public.is_cargo_admin() to authenticated;
 
 -- ---------- 实时同步（iPad 和手机同时打开时自动刷新） ----------
 do $$
