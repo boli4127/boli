@@ -792,7 +792,7 @@ function drawTx(){
   const t=F,isFx=t.type==="fx",cats=CATS[t.type];
   $("#modal").innerHTML=`<div class="scrim" id="scrim"><form class="sheet" id="txForm" novalidate>
     <h3>${t.id?"编辑记录":t.orderId?"订单记账":"记一笔"}<button class="btn ghost" type="button" data-close aria-label="关闭">✕</button></h3>
-    ${t.orderId?'<div class="banner info" style="margin:0"><b>网站订单记账</b>已按订单填好，可以按实际成交修改本单汇率或金额。</div>':""}
+    ${t.orderId?'<div class="banner info" style="margin:0"><b>网站订单记账</b>已按订单填好金额，可以按实际成交修改；再填上你的购进汇率就能算出利润。</div>':""}
     <div class="typeseg">${[["in","进账"],["out","出账"],["fx","换汇"]].map(([k,l])=>`<button type="button" data-t="${k}" aria-pressed="${t.type===k}">${l}</button>`).join("")}</div>
     <div class="fgrid">
       <div class="field"><label for="tx-date">日期</label><input type="date" id="tx-date" value="${esc(t.date)}" required></div>
@@ -824,26 +824,20 @@ function dealToFactor(recv,pay,deal){const p=dealPair(recv,pay);return p.b===rec
 function factorToDeal(recv,pay,f){const p=dealPair(recv,pay);return p.b===recv?f:(f?1/f:0)}
 function siteDeal(recv,pay){const f=pubRate(PUB,recv,pay);return f?plain(factorToDeal(recv,pay,f)):""}
 function fxFields(t){
-  const p=dealPair(t.toCurrency,t.currency),site=siteDeal(t.toCurrency,t.currency);
+  // owner fills: what the client gave, what we gave; the selling rate is worked out from those two
   return `<div class="field full"><label>客户给我们（收进）</label><div class="curseg" id="tx-tocur">${curBtns(t.toCurrency)}</div></div>
-      <div class="field"><label for="tx-toAmount">收进金额（${SYM[t.toCurrency]}）</label><input id="tx-toAmount" class="big" inputmode="decimal" value="${esc(t.toAmount)}" placeholder="0"></div>
-      <div class="field"><label for="tx-deal">本单汇率 · 1 ${p.b} = ? ${p.q}<small>${site?"网站报价 "+site+"，可以按这单实际成交改":"这单和客户谈好的汇率"}</small></label><input id="tx-deal" class="big" inputmode="decimal" value="${esc(t.dealRate||site)}" placeholder="${esc(site||sig(crossRate(S.settings.rates,p.b,p.q)))}"></div>
+      <div class="field full"><label for="tx-toAmount">收进金额（${SYM[t.toCurrency]}）</label><input id="tx-toAmount" class="big" inputmode="decimal" value="${esc(t.toAmount)}" placeholder="0"></div>
       <div class="field full"><label>我们给客户（付出）</label><div class="curseg" id="tx-cur">${curBtns(t.currency,t.toCurrency)}</div></div>
-      <div class="field"><label for="tx-amount">付出金额（${SYM[t.currency]}）<small>按本单汇率自动算，也可以直接改</small></label><input id="tx-amount" class="big" inputmode="decimal" value="${esc(t.amount)}" placeholder="0"></div>
+      <div class="field"><label for="tx-amount">付出金额（${SYM[t.currency]}）</label><input id="tx-amount" class="big" inputmode="decimal" value="${esc(t.amount)}" placeholder="0"></div>
       <div class="field"><label for="tx-fee">手续费（${SYM[t.currency]}，可选）</label><input id="tx-fee" inputmode="decimal" value="${esc(t.fee)}" placeholder="0"></div>`;
 }
-function fxAuto(id){
-  if(!F||F.type!=="fx")return;const g=x=>$("#"+x);
-  const recv=num(g("tx-toAmount").value),deal=num(g("tx-deal").value),pay=num(g("tx-amount").value);
-  if(id==="tx-toAmount"||id==="tx-deal"){const f=dealToFactor(F.toCurrency,F.currency,deal);if(recv&&f)g("tx-amount").value=plainAmt(recv*f,F.currency)}
-  else if(id==="tx-amount"&&recv&&pay){g("tx-deal").value=plain(factorToDeal(F.toCurrency,F.currency,pay/recv))}
-}
+function fxAuto(){} // the selling rate is now always derived from the two amounts
 // Cost of an exchange, entered the way the owner thinks of it: "坚戈购进汇率 1 CNY = ? KZT".
 // Default = the cost used on the last exchange of the same pair, else the internal rate.
-function lastCost(p){const t=allTx().find(x=>x.type==="fx"&&x.dealBase===p.b&&x.dealQuote===p.q&&num(x.costRate)>0);return t?String(t.costRate):plain(crossRate(S.settings.rates,p.b,p.q))}
+function lastCost(p,pay){const t=allTx().find(x=>x.type==="fx"&&x.currency===pay&&x.dealBase===p.b&&x.dealQuote===p.q&&num(x.costRate)>0);return t?String(t.costRate):plain(crossRate(S.settings.rates,p.b,p.q))}
 function costField(t){
-  const p=dealPair(t.toCurrency,t.currency),v=hasVal(t.costRate)?t.costRate:lastCost(p);
-  return `<div class="field full costbox"><label for="tx-cost">${CNAME[p.q]}购进汇率（成本）· 1 ${p.b} = ? ${p.q}<small>你自己买进这批${CNAME[p.q]}时的汇率，和本单汇率一比，就算出这单赚多少</small></label><input id="tx-cost" class="big" inputmode="decimal" value="${esc(v)}"></div>`;
+  const p=dealPair(t.toCurrency,t.currency),v=hasVal(t.costRate)?t.costRate:lastCost(p,t.currency);
+  return `<div class="field full costbox"><label for="tx-cost">${CNAME[t.currency]}购进汇率 · 1 ${p.b} = ? ${p.q}<small>你给客户的这笔${CNAME[t.currency]}，是多少汇率买来的（例如 69）</small></label><input id="tx-cost" class="big" inputmode="decimal" value="${esc(v)}"></div>`;
 }
 // turn the cost rate into the per-USD rates every ledger total uses
 function ratesFromCost(base,p,cost){const r={CNY:num(base.CNY)||num(S.settings.rates.CNY),KZT:num(base.KZT)||num(S.settings.rates.KZT)};
@@ -852,7 +846,7 @@ function plainAmt(v,c){return String(+v.toFixed(c==="KZT"?0:2))}
 function readTx(){
   const g=id=>{const el=$("#"+id);return el?el.value:""};
   F.date=g("tx-date");F.client=g("tx-client").trim();F.amount=g("tx-amount");F.fee=g("tx-fee");F.rates={CNY:g("tx-rcny"),KZT:g("tx-rkzt")};
-  if(F.type==="fx"){F.toAmount=g("tx-toAmount");F.dealRate=g("tx-deal");F.costRate=g("tx-cost");F.category="换汇";F.status="done";
+  if(F.type==="fx"){F.toAmount=g("tx-toAmount");F.costRate=g("tx-cost");{const a=num(F.amount),r=num(F.toAmount);F.dealRate=a&&r?plain(factorToDeal(F.toCurrency,F.currency,a/r)):""}F.category="换汇";F.status="done";
     F.rates=ratesFromCost(F.rates,dealPair(F.toCurrency,F.currency),num(F.costRate))}else{F.category=g("tx-cat");F.status=g("tx-status")}
   F.ref=g("tx-ref");F.note=g("tx-note");
 }
@@ -862,8 +856,9 @@ function calcTx(){
   if(t.type==="fx"){
     const got=num(t.toAmount),book=conv(a+f,t.currency,t.toCurrency,r),p=dealPair(t.toCurrency,t.currency),dr=got&&a?factorToDeal(t.toCurrency,t.currency,a/got):0;
     const cost=num(t.costRate),gap=dr&&cost?dr-cost:0,earnQ=p.b===t.toCurrency?-gap:gap; // per 1 base, in quote units, from our side
-    h=`<div class="r"><span>本单成交</span><b>收 ${fmt(got,t.toCurrency)} · 付 ${fmt(a,t.currency)}</b></div><div class="r"><span>本单汇率 / ${CNAME[p.q]}购进汇率</span><b>${dr?sig(dr):"—"} / ${cost?sig(cost):"—"}</b></div>
-       ${dr&&cost?`<div class="r"><span>每 1 ${SYM[p.b]} 差价</span><b class="${earnQ<0?"neg":"pos"}">${earnQ>=0?"+":"−"}${sig(Math.abs(gap))} ${SYM[p.q]}</b></div>`:""}<div class="r"><span>按购进汇率，付出值</span><b>${fmt(book,t.toCurrency)}</b></div>
+    h=`<div class="r hl"><span>本单卖出汇率（自动算）</span><b>${dr?`1 ${p.b} = ${sig(dr)} ${p.q}`:"填好收进和付出金额后自动算"}</b></div>
+       <div class="r"><span>本单成交</span><b>收 ${fmt(got,t.toCurrency)} · 付 ${fmt(a,t.currency)}</b></div><div class="r"><span>卖出 / ${CNAME[t.currency]}购进</span><b>${dr?sig(dr):"—"} / ${cost?sig(cost):"—"}</b></div>
+       ${dr&&cost?`<div class="r"><span>每 1 ${SYM[p.b]} 差价</span><b class="${earnQ<0?"neg":"pos"}">${earnQ>=0?"+":"−"}${sig(Math.abs(gap))} ${SYM[p.q]}</b></div>`:""}<div class="r"><span>付出的${CNAME[t.currency]}按购进汇率值</span><b>${fmt(book,t.toCurrency)}</b></div>
        <div class="r hl"><span>这笔换汇利润（${CNAME[S.disp]}）</span><b class="${got-book<0?"neg":"pos"}">${fmt(conv(got-book,t.toCurrency,S.disp,r),S.disp,{plus:true})}</b></div>`;
   }else{
     const net=t.type==="in"?a-f:a+f;
@@ -1048,8 +1043,8 @@ document.addEventListener("click",e=>{
   if(e.target.closest("[data-close]")||e.target.id==="scrim"){closeModal();return}
   if(!F)return;
   const ty=e.target.closest(".typeseg button");if(ty){readTx();F.type=ty.dataset.t;F.category=CATS[F.type][0];if(F.type==="fx"&&F.toCurrency===F.currency)F.toCurrency=CURS.find(c=>c!==F.currency);drawTx();return}
-  const cu=e.target.closest("#tx-cur button");if(cu&&!cu.disabled){readTx();F.currency=cu.dataset.c;if(F.toCurrency===F.currency)F.toCurrency=CURS.find(c=>c!==F.currency);if(F.type==="fx"){F.dealRate="";F.amount="";F.costRate=""}drawTx();if(F.type==="fx")fxAuto("tx-deal"),calcTx();return}
-  const tc=e.target.closest("#tx-tocur button");if(tc){readTx();F.toCurrency=tc.dataset.c;if(F.currency===F.toCurrency)F.currency=CURS.find(c=>c!==F.toCurrency);F.dealRate="";F.amount="";F.costRate="";drawTx();fxAuto("tx-deal");calcTx();return}
+  const cu=e.target.closest("#tx-cur button");if(cu&&!cu.disabled){readTx();F.currency=cu.dataset.c;if(F.toCurrency===F.currency)F.toCurrency=CURS.find(c=>c!==F.currency);if(F.type==="fx"){F.dealRate="";F.costRate=""}drawTx();return}
+  const tc=e.target.closest("#tx-tocur button");if(tc){readTx();F.toCurrency=tc.dataset.c;if(F.currency===F.toCurrency)F.currency=CURS.find(c=>c!==F.toCurrency);F.dealRate="";F.costRate="";drawTx();return}
   if(e.target.closest("#tx-client-btn")){const p=$("#picker");p.hidden=!p.hidden;if(!p.hidden){renderPicker("");$("#pk-q").value="";$("#pk-q").focus()}return}
   const pk=e.target.closest("[data-pick]");if(pk){pickClient(pk.dataset.pick);return}
   const an=e.target.closest("[data-addnew]");if(an){const name=an.dataset.addnew.trim();if(name){saveClient({name,contact:"",country:"",note:"",createdAt:Date.now()}).catch(()=>{});pickClient(name);toast("已添加新客户："+name)}return}
