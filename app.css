@@ -529,3 +529,6 @@ main.wrap{padding-block:20px 120px;display:grid;gap:18px}
 .iconbtn:hover{border-color:var(--gold-2)}
 .savestate.err{color:var(--out)}
 body::before{background:var(--panel)}
+
+.costbox{background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold-2) 55%,transparent);border-radius:14px;padding:12px}
+.costbox input{background:var(--panel)}
