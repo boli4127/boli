@@ -53,8 +53,8 @@
 | 文件 | 作用 |
 |---|---|
 | `cargo/index.html` | 网址 `/boli/cargo/`，只有后台。**独立账号**（用户要求不和 Boli 共用）：登录页填账号 `Eskhat`，`loginEmail()` 换成 Supabase 登录邮箱 `eskhat@eskhat-cargo.local`；权限看 `cargo_admins` 表 / `is_cargo_admin()`，Boli 账号进不来。密码不写在仓库里。读取 `../config.js` |
-| `cargo/cargo.js` | 全部程序。页面（hash 路由）：总览（欠款大看板 + 行李牌样式的欠款客户）/ 客户 / 客户详情（账目流水 + 余额 + 对账单）/ 货件 / 收付款 / 仓库 / 仓库详情 / 利润 / 月报 / 操作记录 + 回收站 / 设置 |
-| `cargo/cargo.css` | 白底 + 深海军蓝 + 集装箱橙，有厚度的 3D 卡片和按钮，不飘动，不用绿色。字体 Unbounded（标题，支持俄文）+ Manrope |
+| `cargo/cargo.js` | 全部程序。导航 7 个大图标（`TABS`）：首页 / 客户 / 货件 / 收付款 / 仓库 / 报表（月报 + 全年利润切换）/ 更多（使用说明、操作记录、回收站、设置、下载备份、退出）。首页：4 个大操作按钮 + 第一次使用的 3 步引导 + 欠款大看板（欠款客户列表）+ 本月数据 + 最近记录。`#/help` = 使用说明页 |
+| `cargo/cargo.css` | 第 2 版（2026-12-06 用户说「设计复杂、看不清」）：**大字（17px 起）、高对比、少菜单、大按钮/大输入框**；白/浅灰底 + 深海军蓝 + 集装箱橙，不飘动，不用绿色。字体 Unbounded（标题，支持俄文）+ Manrope。改样式时保持简单清楚 |
 | `supabase/cargo.sql` | Cargo 的表、触发器、权限；可重复运行 |
 
 - 表：`cargo_clients` / `cargo_warehouses` / `cargo_shipments` / `cargo_payments`：`{id, doc jsonb, deleted, created_at, updated_at}`；`cargo_settings`（`key='main'`）；`cargo_log`（触发器 `cargo_audit` 自动记录每次 create/update/delete/restore 的前后内容，前端只读）。
@@ -84,4 +84,4 @@
 - 改数据库：Boli 只追加到 `supabase/setup.sql`，Cargo 只改 `supabase/cargo.sql`，保持可重复运行（`if not exists` / `create or replace` / `drop policy if exists`），并提醒用户在 SQL Editor 再运行一次。可用本机 PostgreSQL 16 先测（需要建 `anon` / `authenticated` 角色和 `auth.jwt()` 桩）。
 - 界面文字：后台中文；客户页中 / 俄两套（`L.zh` / `L.ru`）。
 - 提交信息末尾不写模型名。
-- 每次改了 `app.js` / `app.css` / `config.js`，把 `index.html` 里它们的 `?v=` 版本号换成新的时间（防 Safari 缓存旧文件）。
+- 每次改了 `app.js` / `app.css` / `config.js`，把 `index.html` 里它们的 `?v=` 版本号换成新的时间（防 Safari 缓存旧文件）。Cargo 同理：改 `cargo/` 文件后更新 `cargo/index.html` 的 `?v=`。
