@@ -198,7 +198,7 @@ function subscribe() {
 }
 
 /* ---------- 路由 / 外框 ---------- */
-const TABS = [["home","总览"],["clients","客户"],["ships","货件"],["pays","收付款"],["whs","仓库"],["profit","利润"],["report","月报"],["log","操作记录"],["settings","设置"]];
+const TABS = [["home","🏠","首页"],["clients","👤","客户"],["ships","📦","货件"],["pays","💰","收付款"],["whs","🏭","仓库"],["report","📊","报表"],["more","☰","更多"]];
 function go(h) { location.hash = "#/" + h; }
 function route() {
   const h = (location.hash || "#/home").slice(2).split("/");
@@ -208,20 +208,18 @@ function route() {
 function logoHTML() { return `<a class="logo" href="#/home"><span class="box"><i></i><b>CARGO</b></span><span><div class="t">Есхат <em>Cargo</em></div><div class="s">China → Kazakhstan</div></span></a>`; }
 function render() {
   if (!S.user) return;
-  const active = {client:"clients", wh:"whs"}[S.route] || S.route;
-  const views = {home:vHome, clients:vClients, client:vClient, ships:vShips, pays:vPays, whs:vWhs, wh:vWh, profit:vProfit, report:vReport, log:vLog, settings:vSettings};
+  const active = {client:"clients", wh:"whs", profit:"report", log:"more", settings:"more", help:"more"}[S.route] || S.route;
+  const views = {home:vHome, clients:vClients, client:vClient, ships:vShips, pays:vPays, whs:vWhs, wh:vWh, profit:vProfit, report:vReport, log:vLog, settings:vSettings, more:vMore, help:vHelp};
   const v = views[S.route] || vHome;
   $("#root").innerHTML = `<header class="top"><div class="in">${logoHTML()}<div class="grow"></div>
-      <div class="search noprint" style="max-width:260px"><input class="in" id="gsearch" placeholder="搜单号 / 客户" value=""></div>
       <span class="sync" id="sync"><i></i> 已同步</span>
-      <button class="btn s g" id="logout" title="退出">退出</button></div>
-    <nav class="tabs">${TABS.map(([k,n]) => `<a href="#/${k}" class="${active===k?"on":""}">${n}</a>`).join("")}</nav></header>
+      <a class="btn s" href="#/help">❓ 使用说明</a></div>
+    <nav class="nav">${TABS.map(([k,i,n]) => `<a href="#/${k}" class="${active===k?"on":""}"><span class="i">${i}</span>${n}</a>`).join("")}</nav></header>
     <main class="main" id="main">${v()}</main>`;
-  $("#logout").onclick = async () => { if (confirm("确定退出登录？")) { await sb.auth.signOut().catch(() => {}); S.user = null; renderLogin(); } };
-  $("#gsearch").onkeydown = e => { if (e.key === "Enter") { S.f.ships = {q: e.target.value.trim(), m:"", c:"", w:""}; go("ships"); if (S.route === "ships") render(); } };
-  const after = {home:aHome, clients:aClients, client:aClient, ships:aShips, pays:aPays, whs:aWhs, wh:aWh, profit:aProfit, report:aReport, log:aLog, settings:aSettings}[S.route];
+  const after = {home:aHome, clients:aClients, client:aClient, ships:aShips, pays:aPays, whs:aWhs, wh:aWh, profit:aProfit, report:aReport, log:aLog, settings:aSettings, more:aMore}[S.route];
   bindCommon(); if (after) after();
 }
+async function logout() { if (confirm("确定退出登录？")) { await sb.auth.signOut().catch(() => {}); S.user = null; renderLogin(); } }
 function bindCommon() {
   $$("[data-go]").forEach(el => el.onclick = e => { e.preventDefault(); go(el.dataset.go); });
   $$("[data-act]").forEach(el => el.onclick = e => { e.preventDefault(); e.stopPropagation(); ACT[el.dataset.act](el.dataset.id, el); });
@@ -241,49 +239,53 @@ const ACT = {
 /* ---------- 总览 ---------- */
 function vHome() {
   const rate = refRate();
-  const debtors = S.clients.filter(c => !c.deleted).map(c => ({c, st: clientStats(c.id)})).filter(x => x.st.debt > 0.5).sort((a,b) => b.st.debt - a.st.debt);
+  const debtors = live(S.clients).map(c => ({c, st: clientStats(c.id)})).filter(x => x.st.debt > 0.5).sort((a,b) => b.st.debt - a.st.debt);
   const total = debtors.reduce((s,x) => s + x.st.debt, 0);
-  const credit = S.clients.filter(c => !c.deleted).map(c => clientStats(c.id).debt).filter(d => d < -0.5).reduce((s,d) => s + d, 0);
-  const max = debtors[0] ? debtors[0].st.debt : 1;
   const m = thisMonth(), ms = monthStats(m);
   const whOwe = live(S.whs).reduce((s,w) => s + Math.max(0, whStats(w.id).owe), 0);
   const recent = [...live(S.ships).map(s => ({t:"s", d:s})), ...live(S.pays).map(p => ({t:"p", d:p}))]
-    .sort((a,b) => (b.d.created_at||"").localeCompare(a.d.created_at||"")).slice(0, 8);
+    .sort((a,b) => (b.d.created_at||"").localeCompare(a.d.created_at||"")).slice(0, 6);
+  const nW = live(S.whs).length, nS = live(S.ships).length, nP = live(S.pays).filter(p => p.kind !== "wh").length;
+  const firstUse = !(nW && nS && nP);
   return `
+  <div class="acts">
+    <button class="act o" data-act="ship"><span class="i">📦</span><b>记一单货</b><span>客户欠款自动增加</span></button>
+    <button class="act b" data-act="pay"><span class="i">💵</span><b>客户付钱</b><span>欠款自动减少</span></button>
+    <button class="act n" data-act="whpay"><span class="i">🏭</span><b>付钱给仓库</b><span>记录付了多少</span></button>
+    <button class="act w" data-act="client"><span class="i">👤</span><b>新客户</b><span>添加客户资料</span></button>
+  </div>
+  ${firstUse ? `<div class="card" style="margin-bottom:22px"><h3>👋 第一次使用？按这 3 步开始</h3><div class="steps">
+    <div class="step ${nW ? "done" : ""}"><span class="no">${nW ? "✓" : 1}</span><div class="tx">添加你的仓库<small>记货时要选择付给哪个仓库</small></div><button class="btn s" data-act="wh">添加仓库</button></div>
+    <div class="step ${nS ? "done" : ""}"><span class="no">${nS ? "✓" : 2}</span><div class="tx">记第一单货<small>填客户、单号、重量、单价、汇率，自动算出客户欠多少</small></div><button class="btn s p" data-act="ship">记一单货</button></div>
+    <div class="step ${nP ? "done" : ""}"><span class="no">${nP ? "✓" : 3}</span><div class="tx">客户付钱后记一笔付款<small>欠款自动减少</small></div><button class="btn s bl" data-act="pay">客户付钱</button></div>
+    </div><div style="margin-top:12px"><a href="#/help" style="font-weight:800">📖 查看完整使用说明 →</a></div></div>` : ""}
   <section class="hero">
-    <div class="lbl">◆ 客户尚未结清 · Долги клиентов</div>
+    <div class="lbl">客户一共还欠我</div>
     <div class="big num">${fT(total)}</div>
-    <div class="meta"><span>≈ <b>${rate ? fU(total / rate) : "—"}</b>${rate ? ` <small>(1$ = ${fN(rate)}₸)</small>` : ""}</span><span><b>${debtors.length}</b> 位客户欠款</span>
-      ${debtors.length ? `<span>最久 <b>${Math.max(...debtors.map(x => x.st.oldest ? daysSince(x.st.oldest) : 0))}</b> 天未结清</span>` : ""}
-      ${credit < 0 ? `<span>客户预付余额 <b>${fT(-credit)}</b></span>` : ""}</div>
-    <div class="tagsrow">${debtors.length ? debtors.map(({c, st}) => { const days = st.oldest ? daysSince(st.oldest) : 0; return `
-      <a class="tag ${days > 30 ? "hot" : ""}" href="#/client/${encodeURIComponent(c.id)}">
-        <div class="n">${esc(c.name)} ${days > 30 ? '<span class="chip r">超 30 天</span>' : ""}</div>
-        <div class="a num">${fT(st.debt)}</div>
-        <div class="d"><span>${rate ? "≈ " + fU(st.debt / rate) : ""}</span><span>${st.oldest ? (days ? "欠 " + days + " 天" : "今天新欠") : ""}</span><span>${st.lastPay ? "上次付款 " + st.lastPay : "还没付过款"}</span></div>
-        <div class="bar"><i style="width:${Math.max(4, st.debt / max * 100)}%"></i></div>
-      </a>`; }).join("") : `<div class="tag" style="grid-column:1/-1"><div class="n">🎉 所有客户都结清了</div><div class="d">新增货件后，客户欠款会自动出现在这里</div></div>`}
+    <div class="meta"><span>≈ <b>${rate ? fU(total / rate) : "—"}</b></span><span><b>${debtors.length}</b> 位客户没结清</span></div>
+    <div class="debts">${debtors.length ? debtors.map(({c, st}) => { const days = st.oldest ? daysSince(st.oldest) : 0; return `
+      <a class="debt ${days > 30 ? "hot" : ""}" href="#/client/${encodeURIComponent(c.id)}">
+        <span class="av">${esc((c.name||"?").slice(0,1).toUpperCase())}</span>
+        <span class="who"><span class="n">${esc(c.name)} ${days > 30 ? '<span class="chip r">超过 30 天</span>' : ""}</span>
+          <span class="d" style="display:block">${st.oldest ? (days ? "已欠 " + days + " 天" : "今天新欠") : ""}${st.lastPay ? " · 上次付款 " + st.lastPay : " · 还没付过款"}</span></span>
+        <span class="a"><b class="num">${fT(st.debt)}</b><small>${rate ? "≈ " + fU(st.debt / rate) : ""}</small></span>
+        <span class="go">›</span>
+      </a>`; }).join("") : `<div class="debt"><span class="who"><span class="n">🎉 所有客户都结清了</span><span class="d" style="display:block">记货以后，欠钱的客户会显示在这里</span></span></div>`}
     </div>
   </section>
-  <div class="row noprint" style="margin:22px 0 16px">
-    <button class="btn p" data-act="ship">＋ 新货件</button>
-    <button class="btn bl" data-act="pay">＋ 客户付款</button>
-    <button class="btn n" data-act="whpay">＋ 付款给仓库</button>
-    <button class="btn" data-act="client">＋ 新客户</button>
-  </div>
-  <div class="grid g4">
+  <div class="grid g4" style="margin-top:22px">
     <div class="card stat o"><div class="k">本月利润</div><div class="v num">${fU(ms.profit)}</div><div class="x">${monthName(m)}</div></div>
     <div class="card stat"><div class="k">本月货件</div><div class="v num">${ms.ships.length} 单</div><div class="x">${fKg(ms.kg)}</div></div>
-    <div class="card stat b"><div class="k">本月收款</div><div class="v num">${fT(ms.recv)}</div><div class="x">${ms.cpays.length} 笔</div></div>
-    <div class="card stat r"><div class="k">还要付给仓库</div><div class="v num">${fU(whOwe)}</div><div class="x"><a href="#/whs">查看仓库 →</a></div></div>
+    <div class="card stat b"><div class="k">本月收到</div><div class="v num">${fT(ms.recv)}</div><div class="x">${ms.cpays.length} 笔付款</div></div>
+    <a class="card stat r" href="#/whs" style="text-decoration:none;color:inherit"><div class="k">还要付给仓库</div><div class="v num">${fU(whOwe)}</div><div class="x">点这里查看 ›</div></a>
   </div>
-  <div class="h" style="margin-top:26px"><h2>最近记录</h2><div class="grow"></div><a href="#/log" class="sub">全部操作记录 →</a></div>
-  ${recent.length ? `<div class="tw"><table class="t"><thead><tr><th>日期</th><th>类型</th><th>客户 / 仓库</th><th>单号 / 方式</th><th class="r">金额</th><th>备注</th></tr></thead><tbody>
-    ${recent.map(x => x.t === "s" ? (() => { const k = calcShip(x.d); return `<tr data-ship="${x.d.id}"><td>${esc(x.d.date)}</td><td><span class="chip o">货件</span></td><td>${esc(clientName(x.d.clientId))}</td><td><span class="trk">${esc(x.d.track||"—")}</span></td><td class="r plus num">+${fT(k.kzt)}</td><td class="note">${esc(x.d.note||"")}</td></tr>`; })()
+  <div class="h" style="margin-top:28px"><h2 style="font-size:21px">最近记录</h2><div class="grow"></div><a href="#/log" class="sub">全部记录 ›</a></div>
+  ${recent.length ? `<div class="tw"><table class="t"><tbody>
+    ${recent.map(x => x.t === "s" ? (() => { const k = calcShip(x.d); return `<tr data-ship="${x.d.id}"><td><span class="chip o">📦 货件</span><div class="note">${esc(x.d.date)}</div></td><td><b>${esc(clientName(x.d.clientId))}</b><div class="note">${x.d.track ? "单号 " + esc(x.d.track) : ""} ${fKg(num(x.d.kg))}</div></td><td class="r plus num">+${fT(k.kzt)}</td></tr>`; })()
       : (() => { const k = calcPay(x.d); return x.d.kind === "wh"
-        ? `<tr data-pay="${x.d.id}"><td>${esc(x.d.date)}</td><td><span class="chip n">付仓库</span></td><td>${esc(whName(x.d.whId))}</td><td>${esc(x.d.method||"")}</td><td class="r num">−${fU(k.usd)}</td><td class="note">${esc(x.d.note||"")}</td></tr>`
-        : `<tr data-pay="${x.d.id}"><td>${esc(x.d.date)}</td><td><span class="chip b">客户付款</span></td><td>${esc(clientName(x.d.clientId))}</td><td>${esc(x.d.method||"")}</td><td class="r minus num">−${fT(k.kzt)}</td><td class="note">${esc(x.d.note||"")}</td></tr>`; })()).join("")}
-  </tbody></table></div>` : `<div class="card empty"><div class="big">📦</div>还没有记录。点上面「＋ 新货件」开始。</div>`}`;
+        ? `<tr data-pay="${x.d.id}"><td><span class="chip n">🏭 付仓库</span><div class="note">${esc(x.d.date)}</div></td><td><b>${esc(whName(x.d.whId))}</b><div class="note">${esc(x.d.note||"")}</div></td><td class="r num">−${fU(k.usd)}</td></tr>`
+        : `<tr data-pay="${x.d.id}"><td><span class="chip b">💵 付款</span><div class="note">${esc(x.d.date)}</div></td><td><b>${esc(clientName(x.d.clientId))}</b><div class="note">${esc([x.d.method, x.d.note].filter(Boolean).join(" · "))}</div></td><td class="r minus num">−${fT(k.kzt)}</td></tr>`; })()).join("")}
+  </tbody></table></div>` : `<div class="card empty"><div class="big">📦</div>还没有记录。点上面橙色的「记一单货」开始。</div>`}`;
 }
 function aHome() {}
 
@@ -326,15 +328,15 @@ function vClient() {
   const c = S.clients.find(x => x.id === S.arg);
   if (!c) return `<div class="card empty">找不到这个客户。<a href="#/clients">返回客户列表</a></div>`;
   const {st, items} = clientLedger(c.id), rate = refRate();
-  return `<div class="card" style="margin-bottom:16px"><div class="prof">
+  return `<a class="back noprint" href="#/clients">‹ 返回客户列表</a><div class="card" style="margin-bottom:16px"><div class="prof">
       <div class="av">${esc((c.name||"?").slice(0,1).toUpperCase())}</div>
       <div><div class="nm">${esc(c.name)} ${c.deleted ? '<span class="chip r">已删除</span>' : ""}</div><div class="ct">${[c.phone, c.city].filter(Boolean).map(esc).join(" · ") || "—"}</div>${c.note ? `<div class="ct">📝 ${esc(c.note)}</div>` : ""}</div>
       <div class="bal"><div class="k">${st.debt < -0.5 ? "客户预付余额" : "现在欠我"}</div><div class="v num" style="color:${st.debt > 0.5 ? "var(--org)" : "var(--blue)"}">${fT(Math.abs(st.debt))}</div>
         <div class="x">${rate ? "≈ " + fU(Math.abs(st.debt) / rate) : ""}${st.oldest ? " · 最早一笔欠了 " + daysSince(st.oldest) + " 天" : ""}</div></div>
     </div>
     <div class="row noprint" style="margin-top:16px">
-      <button class="btn p" data-act="ship" data-id="${c.id}">＋ 新货件</button>
-      <button class="btn bl" data-act="pay" data-id="${c.id}">＋ 客户付款</button>
+      <button class="btn p" data-act="ship" data-id="${c.id}">📦 记一单货</button>
+      <button class="btn bl" data-act="pay" data-id="${c.id}">💵 客户付钱</button>
       <button class="btn" data-act="stmt" data-id="${c.id}">🧾 对账单（中 / 俄）</button>
       <button class="btn" data-act="client" data-id="${c.id}">✎ 编辑客户</button>
     </div></div>
@@ -376,19 +378,20 @@ function filteredShips() {
 function vShips() {
   const f = S.f.ships, l = filteredShips();
   const t = l.reduce((a,s) => { const k = calcShip(s); a.kg += num(s.kg); a.pcs += num(s.pcs); a.usd += k.usd; a.kzt += k.kzt; a.wh += k.whUsd; a.p += k.profit; return a; }, {kg:0,pcs:0,usd:0,kzt:0,wh:0,p:0});
-  return `<div class="h"><h2>货件</h2><span class="sub">${l.length} 单</span><div class="grow"></div><button class="btn" id="sx">⇩ 导出 Excel</button><button class="btn p" data-act="ship">＋ 新货件</button></div>
+  return `<div class="h"><h2>货件</h2><span class="sub">点一行可以修改</span><div class="grow"></div><button class="btn" id="sx">⇩ 导出 Excel</button><button class="btn p" data-act="ship">＋ 记一单货</button></div>
   <div class="row" style="margin-bottom:14px">
     <div class="search" style="flex:1"><input class="in" id="sq" placeholder="搜物流单号 / 品名 / 客户 / 备注" value="${esc(f.q)}"></div>
     <select class="in" id="sm" style="width:auto"><option value="">全部月份</option>${months(live(S.ships)).map(m => `<option ${f.m===m?"selected":""} value="${m}">${monthName(m)}</option>`).join("")}</select>
     <select class="in" id="sc" style="width:auto"><option value="">全部客户</option>${live(S.clients).sort((a,b)=>a.name.localeCompare(b.name,"zh")).map(c => `<option ${f.c===c.id?"selected":""} value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
     <select class="in" id="sw" style="width:auto"><option value="">全部仓库</option>${live(S.whs).map(w => `<option ${f.w===w.id?"selected":""} value="${w.id}">${esc(w.name)}</option>`).join("")}</select>
   </div>
-  ${l.length ? `<div class="tw"><table class="t"><thead><tr><th>日期</th><th>物流单号</th><th>客户</th><th>品名</th><th class="r">件数</th><th class="r">重量</th><th class="r">单价</th><th class="r">客户应付 $</th><th class="r">汇率</th><th class="r">客户应付 ₸</th><th>仓库</th><th class="r">付仓库 $</th><th class="r">利润 $</th><th>备注</th></tr></thead><tbody>
-  ${l.map(s => { const k = calcShip(s); return `<tr data-ship="${s.id}"><td>${esc(s.date)}</td><td><span class="trk">${esc(s.track||"—")}</span></td><td><b>${esc(clientName(s.clientId))}</b></td><td>${esc(s.goods||"")}</td>
-    <td class="r num">${fN(num(s.pcs))}</td><td class="r num">${fKg(num(s.kg))}${num(s.cbm) ? `<div class="note">${fN(num(s.cbm),3)} m³</div>` : ""}</td><td class="r num">${fU(num(s.price))}/${BUNIT[k.basis]}</td>
-    <td class="r num">${fU(k.usd)}</td><td class="r num">${fN(k.rate)}</td><td class="r num plus">${fT(k.kzt)}</td><td>${esc(whName(s.whId))}</td><td class="r num">${fU(k.whUsd)}</td>
+  ${l.length ? `<div class="tw"><table class="t"><thead><tr><th>日期 / 单号</th><th>客户</th><th class="r">重量</th><th class="r">客户应付</th><th class="r">付仓库</th><th class="r">利润</th><th>备注</th></tr></thead><tbody>
+  ${l.map(s => { const k = calcShip(s); return `<tr data-ship="${s.id}"><td>${esc(s.date)}<div><span class="trk">${esc(s.track||"—")}</span></div></td><td><b>${esc(clientName(s.clientId))}</b>${s.goods ? `<div class="note">${esc(s.goods)}${num(s.pcs) ? " · " + fN(num(s.pcs)) + " 件" : ""}</div>` : ""}</td>
+    <td class="r num">${fKg(num(s.kg))}${num(s.cbm) ? `<div class="note">${fN(num(s.cbm),3)} m³</div>` : ""}</td>
+    <td class="r num"><span class="plus">${fT(k.kzt)}</span><div class="note">${fU(k.usd)} × ${fN(k.rate)}</div></td>
+    <td class="r num">${fU(k.whUsd)}<div class="note">${esc(whName(s.whId))}</div></td>
     <td class="r num ${k.profit < 0 ? "neg" : ""}"><b>${fU(k.profit)}</b></td><td class="note">${esc(s.note||"")}</td></tr>`; }).join("")}
-  </tbody><tfoot><tr><td colspan="4">合计</td><td class="r num">${fN(t.pcs)}</td><td class="r num">${fKg(t.kg)}</td><td></td><td class="r num">${fU(t.usd)}</td><td></td><td class="r num">${fT(t.kzt)}</td><td></td><td class="r num">${fU(t.wh)}</td><td class="r num">${fU(t.p)}</td><td></td></tr></tfoot></table></div>`
+  </tbody><tfoot><tr><td colspan="2">合计 ${l.length} 单</td><td class="r num">${fKg(t.kg)}</td><td class="r num">${fT(t.kzt)}<div class="note">${fU(t.usd)}</div></td><td class="r num">${fU(t.wh)}</td><td class="r num">${fU(t.p)}</td><td></td></tr></tfoot></table></div>`
   : `<div class="card empty"><div class="big">📦</div>${f.q || f.m || f.c || f.w ? "没有找到符合条件的货件" : "还没有货件"}</div>`}`;
 }
 function aShips() {
@@ -451,7 +454,7 @@ function vWh() {
   st.pays.forEach(p => items.push({date: p.date, t:"p", amt: -calcPay(p).usd, d: p}));
   items.sort((a,b) => (a.date||"").localeCompare(b.date||"") || (a.t === "p") - (b.t === "p"));
   let bal = 0; items.forEach(i => { bal = r2(bal + i.amt); i.bal = bal; });
-  return `<div class="card" style="margin-bottom:16px"><div class="prof">
+  return `<a class="back noprint" href="#/whs">‹ 返回仓库列表</a><div class="card" style="margin-bottom:16px"><div class="prof">
       <div class="av" style="background:var(--org);box-shadow:0 4px 0 #b8380b">🏭</div>
       <div><div class="nm">${esc(w.name)}</div><div class="ct">${esc([w.contact, w.address].filter(Boolean).join(" · ") || "—")}</div>${w.note ? `<div class="ct">📝 ${esc(w.note)}</div>` : ""}</div>
       <div class="bal"><div class="k">${st.owe < -0.005 ? "预付余额" : "我还要付给它"}</div><div class="v num" style="color:${st.owe > 0.005 ? "var(--red)" : "var(--blue)"}">${fU(Math.abs(st.owe))}</div><div class="x">累计成本 ${fU(st.cost)} · 已付 ${fU(st.paid)}</div></div>
@@ -486,7 +489,7 @@ function vProfit() {
   const yShips = live(S.ships).filter(s => (s.date||"").startsWith(String(y)));
   const byC = {}; yShips.forEach(s => { const k = calcShip(s), o = byC[s.clientId] = byC[s.clientId] || {n:0, kg:0, usd:0, p:0}; o.n++; o.kg += num(s.kg); o.usd += k.usd; o.p += k.profit; });
   const byW = {}; yShips.forEach(s => { const k = calcShip(s), o = byW[s.whId||""] = byW[s.whId||""] || {n:0, kg:0, wh:0, p:0}; o.n++; o.kg += num(s.kg); o.wh += k.whUsd; o.p += k.profit; });
-  return `<div class="h"><h2>利润</h2><span class="sub">利润 = 客户应付 $ − 付给仓库 $（每单自动算）</span><div class="grow"></div>
+  return `<div class="seg noprint" style="margin-bottom:16px"><button data-go="report" class="${S.route==="report"?"on":""}">📅 月报</button><button data-go="profit" class="${S.route==="profit"?"on":""}">📈 全年利润</button></div><div class="h"><h2>利润</h2><span class="sub">利润 = 客户应付 $ − 付给仓库 $（每单自动算）</span><div class="grow"></div>
     <select class="in" id="py" style="width:auto">${years.map(v => `<option ${v===y?"selected":""}>${v}</option>`).join("")}</select></div>
   <div class="grid g4" style="margin-bottom:16px">
     <div class="card stat o"><div class="k">${y} 年利润</div><div class="v num">${fU(yr.profit)}</div><div class="x">利润率 ${yr.usd ? (yr.profit / yr.usd * 100).toFixed(1) : 0}%</div></div>
@@ -539,7 +542,7 @@ function vReport() {
   r.ships.forEach(s => { const o = byW[s.whId||""] = byW[s.whId||""] || {n:0, kg:0, cost:0, paid:0}; o.n++; o.kg += num(s.kg); o.cost += calcShip(s).whUsd; });
   r.wpays.forEach(p => { const o = byW[p.whId||""] = byW[p.whId||""] || {n:0, kg:0, cost:0, paid:0}; o.paid += calcPay(p).usd; });
   const avgRate = r.usd ? r.kzt / r.usd : 0;
-  return `<div class="h"><h2>月度报表</h2><span class="sub">每月自动生成 · 可打印 / 存 PDF / 导出 Excel</span><div class="grow"></div>
+  return `<div class="seg noprint" style="margin-bottom:16px"><button data-go="report" class="${S.route==="report"?"on":""}">📅 月报</button><button data-go="profit" class="${S.route==="profit"?"on":""}">📈 全年利润</button></div><div class="h"><h2>月度报表</h2><span class="sub">每月自动生成 · 可打印 / 存 PDF / 导出 Excel</span><div class="grow"></div>
     <select class="in noprint" id="rm" style="width:auto">${all.map(x => `<option ${x===m?"selected":""} value="${x}">${monthName(x)}</option>`).join("")}</select>
     <button class="btn" id="rx">⇩ 导出 Excel</button><button class="btn n" data-act="print">🖨 打印 / 存 PDF</button></div>
   <div class="printonly" style="margin-bottom:14px">${logoHTML()}</div>
@@ -636,6 +639,67 @@ function aLog() {
   const mb = $("#lmore"); if (mb) mb.onclick = async () => { mb.disabled = true; await loadLog(false); render(); };
 }
 
+/* ---------- 更多 ---------- */
+function vMore() {
+  return `<div class="h"><h2>更多</h2></div><div class="tiles">
+    <a class="tile" href="#/help"><span class="i">📖</span><b>使用说明</b><span>一步一步教你怎么用</span></a>
+    <a class="tile" href="#/log"><span class="i">🕘</span><b>操作记录</b><span>每次新增、修改、删除都在这里</span></a>
+    <a class="tile" href="#/log" id="totrash"><span class="i">🗑</span><b>回收站</b><span>删错了可以恢复</span></a>
+    <a class="tile" href="#/settings"><span class="i">⚙️</span><b>设置</b><span>默认单价、汇率、对账单文字</span></a>
+    <button class="tile" id="mbk"><span class="i">💾</span><b>下载备份</b><span>把全部数据存到 iPad</span></button>
+    <button class="tile" id="mlo"><span class="i">🚪</span><b>退出登录</b><span>换设备或别人用之前</span></button>
+  </div>`;
+}
+function aMore() {
+  $("#totrash").onclick = e => { e.preventDefault(); S.f.logTab = "trash"; go("log"); };
+  $("#mbk").onclick = downloadBackup;
+  $("#mlo").onclick = logout;
+}
+function downloadBackup() { fileDownload("Eskhat-Cargo-备份-" + today() + ".json", JSON.stringify({app:"Eskhat Cargo", at:new Date().toISOString(), clients:S.clients, warehouses:S.whs, shipments:S.ships, payments:S.pays, settings:S.settings}, null, 1), "application/json"); toast("备份文件已下载"); }
+
+/* ---------- 使用说明 ---------- */
+function vHelp() {
+  return `<div class="h"><h2>📖 使用说明</h2><span class="sub">按顺序看一遍就会用</span></div>
+  <div class="help">
+    <div class="card"><h3><span class="no">1</span>先添加仓库（只做一次）</h3><ol>
+      <li>点上面的 <b>🏭 仓库</b> → <b>＋ 新仓库</b>。</li>
+      <li>填仓库名字（例如「义乌仓」），可以写联系人、地址、备注 → <b>保存</b>。</li>
+      <li>以后记货时就能选这个仓库，系统自动算出你还欠这个仓库多少钱。</li></ol></div>
+    <div class="card"><h3><span class="no">2</span>记一单货（最常用）</h3><ol>
+      <li>首页点橙色的 <b>📦 记一单货</b>（或在客户页面点 <b>📦 记一单货</b>，客户会自动选好）。</li>
+      <li><b>客户</b>：输入名字，从列表里选；新客户直接输入名字，点「＋ 新建客户」。</li>
+      <li>填 <b>物流单号</b>、<b>重量 kg</b>（也可以填件数、体积）。</li>
+      <li>填 <b>客户单价 $</b> 和 <b>本单汇率</b>（1 美元 = 多少坚戈，每单可以不一样）。</li>
+      <li>选 <b>仓库</b>，填 <b>仓库单价 $</b>。</li>
+      <li>最下面深蓝色区域会<b>自动算出</b>：客户要付多少美元 / 坚戈、付仓库多少、你赚多少。点 <b>保存</b>。</li>
+      <li>保存后客户的欠款<b>自动增加</b>。老客户下次记货，单价和仓库会自动带上次的。</li></ol></div>
+    <div class="card"><h3><span class="no">3</span>客户付钱了</h3><ol>
+      <li>首页点蓝色的 <b>💵 客户付钱</b>，选客户。</li>
+      <li>选币种：坚戈直接填金额；付美元或人民币，再填当天汇率，系统自动换算成坚戈。</li>
+      <li>要全部结清就点 <b>「= 全部结清」</b>，金额自动填好。</li>
+      <li>选付款方式（现金 / Kaspi / 转账…），写备注 → <b>保存</b>，欠款<b>自动减少</b>。</li></ol></div>
+    <div class="card"><h3><span class="no">4</span>付钱给仓库</h3><ol>
+      <li>首页点深蓝色的 <b>🏭 付钱给仓库</b>，选仓库，填金额（美元、人民币或坚戈都可以）。</li>
+      <li>在 <b>🏭 仓库</b> 页面能看到每个仓库还欠多少。</li></ol></div>
+    <div class="card"><h3><span class="no">5</span>看谁欠钱、发对账单</h3><ol>
+      <li><b>🏠 首页</b> 深蓝色大框里：所有欠钱的客户，欠得多的排前面，超过 30 天的标红。</li>
+      <li>点一个客户进入他的页面：每一单货、每一笔付款、每一步的余额都列出来。</li>
+      <li>点 <b>🧾 对账单</b>：可以选俄语或中文，<b>打印 / 存 PDF</b>，或者<b>复制文字</b>发 WhatsApp / Telegram。</li></ol></div>
+    <div class="card"><h3><span class="no">6</span>利润和月报</h3><ol>
+      <li>点 <b>📊 报表</b>：<b>月报</b>看每个月的利润、货量、收款、月底总欠款，可以打印或导出 Excel。</li>
+      <li><b>全年利润</b>：每月利润柱状图，按客户、按仓库排名。</li>
+      <li>利润 = 客户应付美元 − 付仓库美元，每单自动算。</li></ol></div>
+    <div class="card"><h3><span class="no">?</span>常见问题</h3>
+      <div class="q">写错了怎么改？</div><div class="a">在任何列表里点那一行，就会打开修改窗口，改完点保存。修改前后的内容会自动记在「操作记录」里。</div>
+      <div class="q">删错了怎么办？</div><div class="a">☰ 更多 → 🗑 回收站 → 点「恢复」。数据库不允许真正删除，所以不会丢。</div>
+      <div class="q">客户多付了钱？</div><div class="a">系统会显示「预付余额」，下一单货会自动先扣掉。</div>
+      <div class="q">建档前客户就欠我钱？</div><div class="a">编辑客户 → 填「期初欠款」，会算进他的欠款里。</div>
+      <div class="q">怎么像 App 一样打开？</div><div class="a">Safari 点分享按钮 → 「添加到主屏幕」。</div>
+      <div class="q">数据安全吗？</div><div class="a">数据存在云端数据库，换设备登录也在；每一次操作都有记录；建议每月在 ☰ 更多 → 💾 下载备份 存一份。</div>
+    </div>
+  </div>`;
+}
+
 /* ---------- 设置 ---------- */
 function vSettings() {
   const s = S.settings;
@@ -663,7 +727,7 @@ function aSettings() {
     const v = Object.assign({}, S.settings, {rate: num(f.rate.value) || "", basis: f.basis.value, price: num(f.price.value) || "", whPrice: num(f.whPrice.value) || "", statementNote: f.statementNote.value.trim()});
     try { await saveSettings(v); toast("设置已保存"); render(); } catch (er) {}
   };
-  $("#bk").onclick = () => fileDownload("Eskhat-Cargo-备份-" + today() + ".json", JSON.stringify({app:"Eskhat Cargo", at:new Date().toISOString(), clients:S.clients, warehouses:S.whs, shipments:S.ships, payments:S.pays, settings:S.settings}, null, 1), "application/json");
+  $("#bk").onclick = downloadBackup;
   $("#bkc").onclick = () => csvDownload("Eskhat-Cargo-客户欠款-" + today() + ".csv", [["客户","电话","城市","货件单数","总重量kg","累计应付₸","已付₸","现在欠款₸","最早未结清日期","上次付款","备注"],
     ...live(S.clients).map(c => { const st = clientStats(c.id); return [c.name, c.phone, c.city, st.ships.length, r2(st.kg), Math.round(st.charged), Math.round(st.paid), Math.round(st.debt), st.oldest || "", st.lastPay || "", c.note]; })]);
 }
@@ -732,7 +796,7 @@ function shipForm(id, preset) {
   const v = k => esc(d[k] ?? "");
   openModal(`<form id="sf">${mh(o ? "修改货件" : "新货件")}
     <div class="fg">
-      <div class="sec c12"><span class="dot"></span>货件信息</div>
+      <div class="tip">填好下面的内容，最下面会<b>自动算出</b>客户要付多少、付仓库多少、你赚多少。汇率每单都可以不一样。</div><div class="sec c12"><span class="no">1</span>客户和货物</div>
       <div><label class="f">客户 *</label>${pickerHTML("client", d.clientId)}</div>
       <div class="c3"><label class="f">日期</label><input class="in" type="date" name="date" value="${v("date")}" required></div>
       <div class="c3"><label class="f">物流单号</label><input class="in" name="track" value="${v("track")}" placeholder="可填多个，用逗号隔开"></div>
@@ -742,13 +806,13 @@ function shipForm(id, preset) {
       <div class="c3"><label class="f">体积 m³ <small>可不填</small></label><input class="in" name="cbm" inputmode="decimal" value="${v("cbm")}"></div>
       <div class="c3"><label class="f">计费方式</label><select class="in" name="basis">${Object.entries(BASIS).map(([k,n]) => `<option value="${k}" ${d.basis===k?"selected":""}>${n}</option>`).join("")}</select></div>
 
-      <div class="sec c12"><span class="dot"></span>客户应付</div>
+      <div class="sec c12"><span class="no">2</span>客户的价格</div>
       <div class="c3"><label class="f">单价 $ / <span id="u1">${BUNIT[d.basis||"kg"]}</span></label><input class="in" name="price" inputmode="decimal" value="${v("price")}"></div>
       <div class="c3"><label class="f">额外费用 $ <small>包装/保险等</small></label><input class="in" name="extra" inputmode="decimal" value="${v("extra")}"></div>
       <div class="c3"><label class="f">额外费用备注</label><input class="in" name="extraNote" value="${v("extraNote")}"></div>
       <div class="c3"><label class="f">本单汇率 1 $ = ? ₸</label><input class="in" name="rate" inputmode="decimal" value="${v("rate")}" required></div>
 
-      <div class="sec c12"><span class="dot n"></span>付给仓库</div>
+      <div class="sec c12"><span class="no n">3</span>仓库的价格</div>
       <div><label class="f">仓库</label>${pickerHTML("wh", d.whId)}</div>
       <div class="c3"><label class="f">仓库计费方式</label><select class="in" name="whBasis">${Object.entries(BASIS).map(([k,n]) => `<option value="${k}" ${(d.whBasis||d.basis)===k?"selected":""}>${n}</option>`).join("")}</select></div>
       <div class="c3"><label class="f">仓库单价 $ / <span id="u2">${BUNIT[d.whBasis||d.basis||"kg"]}</span></label><input class="in" name="whPrice" inputmode="decimal" value="${v("whPrice")}"></div>
