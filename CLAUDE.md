@@ -84,3 +84,4 @@
 - 改数据库：Boli 只追加到 `supabase/setup.sql`，Cargo 只改 `supabase/cargo.sql`，保持可重复运行（`if not exists` / `create or replace` / `drop policy if exists`），并提醒用户在 SQL Editor 再运行一次。可用本机 PostgreSQL 16 先测（需要建 `anon` / `authenticated` 角色和 `auth.jwt()` 桩）。
 - 界面文字：后台中文；客户页中 / 俄两套（`L.zh` / `L.ru`）。
 - 提交信息末尾不写模型名。
+- 每次改了 `app.js` / `app.css` / `config.js`，把 `index.html` 里它们的 `?v=` 版本号换成新的时间（防 Safari 缓存旧文件）。
