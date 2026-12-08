@@ -53,8 +53,9 @@
 | 文件 | 作用 |
 |---|---|
 | `cargo/index.html` | 网址 `/boli/cargo/`，只有后台。**独立账号**（用户要求不和 Boli 共用）：登录页填账号 `Eskhat`，`loginEmail()` 换成 Supabase 登录邮箱 `eskhat@eskhat-cargo.local`；权限看 `cargo_admins` 表 / `is_cargo_admin()`，Boli 账号进不来。密码不写在仓库里。读取 `../config.js` |
-| `cargo/cargo.js` | 全部程序。导航 7 个大图标（`TABS`）：首页 / 客户 / 货件 / 收付款 / 仓库 / 报表（月报 + 全年利润切换）/ 更多（使用说明、操作记录、回收站、设置、下载备份、退出）。首页：4 个大操作按钮 + 第一次使用的 3 步引导 + 欠款大看板（欠款客户列表）+ 本月数据 + 最近记录。`#/help` = 使用说明页 |
-| `cargo/cargo.css` | 第 2 版（2026-12-06 用户说「设计复杂、看不清」）：**大字（17px 起）、高对比、少菜单、大按钮/大输入框**；白/浅灰底 + 深海军蓝 + 集装箱橙，不飘动，不用绿色。字体 Unbounded（标题，支持俄文）+ Manrope。改样式时保持简单清楚 |
+| `cargo/cargo.js` | 全部程序。第 3 版布局（2026-12-08，用户要「像物理网站那样，但不要一模一样、换颜色」）：**左侧深梅紫侧边栏**（图标 + 菜单 `TABS` + 红/黄数字角标 + 「来货了？记一单货」+ 退出），窄屏（≤1020px，iPad 竖屏）侧边栏变抽屉（☰），底部有快捷栏。顶部：日期、**💱 今日汇率**（`rateForm`，存 `settings.rate`，新货件 / 美元付款默认用 `todayRate()`）、同步状态。新增功能：**💬 催款消息**（`remindForm`，俄/中文模板，WhatsApp `wa.me` / Telegram 分享 / 复制）、**🧮 报价计算器**（`quoteCalc`，不保存，可一键转成货件）。`#/help` 使用说明 |
+| `cargo/cargo.css` | 第 3 版：暖米色→淡紫渐变背景 + 毛玻璃白卡片 + 深梅紫（`--plum`）+ 暖橙（`--org`）圆角胶囊按钮。仍然大字（17px 起）、不飘动、不用绿色 |
+| `cargo/icon.svg` / `icon-180.png` / `icon-512.png` / `manifest.json` | 网站图标：深紫圆角底 + 橙色 3D 纸箱（PNG 由 SVG 用 Playwright 生成；iPad 主屏幕用 180 PNG） |
 | `supabase/cargo.sql` | Cargo 的表、触发器、权限；可重复运行 |
 
 - 表：`cargo_clients` / `cargo_warehouses` / `cargo_shipments` / `cargo_payments`：`{id, doc jsonb, deleted, created_at, updated_at}`；`cargo_settings`（`key='main'`）；`cargo_log`（触发器 `cargo_audit` 自动记录每次 create/update/delete/restore 的前后内容，前端只读）。
