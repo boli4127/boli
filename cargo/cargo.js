@@ -66,6 +66,7 @@ function lastRate() {
   return s ? num(s.rate) : num(S.settings.rate) || 0;
 }
 function refRate() { return num(S.settings.rate) || lastRate() || 0; }
+function todayRate() { return num(S.settings.rate) || lastRate() || ""; }
 
 function clientStats(id) {
   const c = S.clients.find(x => x.id === id) || {};
@@ -156,9 +157,8 @@ async function boot() {
 function renderLogin(err) {
   closeModal();
   $("#root").innerHTML = `<div class="login"><form class="panel" id="lf">
-    <div class="stripe"></div>
-    ${logoHTML()}
-    <h1>欢迎回来</h1><p>请输入账号和密码进入后台 · Вход для администратора</p>
+    <img class="big-ic" src="icon-512.png" alt="">
+    <h1>Есхат Cargo</h1><p>请输入账号和密码进入后台 · Вход для администратора</p>
     <label class="f">账号</label><input class="in" name="email" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Eskhat" required>
     <div style="height:12px"></div>
     <label class="f">密码</label><input class="in" name="pw" type="password" autocomplete="current-password" required>
@@ -198,30 +198,60 @@ function subscribe() {
 }
 
 /* ---------- 路由 / 外框 ---------- */
-const TABS = [["home","🏠","首页"],["clients","👤","客户"],["ships","📦","货件"],["pays","💰","收付款"],["whs","🏭","仓库"],["report","📊","报表"],["more","☰","更多"]];
+const TABS = [["home","🏠","首页"],["clients","👤","客户"],["ships","📦","货件"],["pays","💰","收付款"],["whs","🏭","仓库"],["report","📊","报表"],["calc","🧮","报价计算器"],["log","🕘","操作记录"],["settings","⚙️","设置"],["help","📖","使用说明"]];
 function go(h) { location.hash = "#/" + h; }
 function route() {
   const h = (location.hash || "#/home").slice(2).split("/");
   S.route = h[0] || "home"; S.arg = h[1] ? decodeURIComponent(h[1]) : null;
   render(); window.scrollTo(0, 0);
 }
-function logoHTML() { return `<a class="logo" href="#/home"><span class="box"><i></i><b>CARGO</b></span><span><div class="t">Есхат <em>Cargo</em></div><div class="s">China → Kazakhstan</div></span></a>`; }
+function logoHTML() { return `<a class="logo" href="#/home"><img src="icon-180.png" alt=""><span><div class="t">Есхат <em>Cargo</em></div><div class="s">China → Kazakhstan</div></span></a>`; }
 function render() {
   if (!S.user) return;
-  const active = {client:"clients", wh:"whs", profit:"report", log:"more", settings:"more", help:"more"}[S.route] || S.route;
+  if (S.route === "calc") { location.hash = "#/home"; quoteCalc(); return; }
+  const active = {client:"clients", wh:"whs", profit:"report"}[S.route] || S.route;
   const views = {home:vHome, clients:vClients, client:vClient, ships:vShips, pays:vPays, whs:vWhs, wh:vWh, profit:vProfit, report:vReport, log:vLog, settings:vSettings, more:vMore, help:vHelp};
   const v = views[S.route] || vHome;
-  $("#root").innerHTML = `<header class="top"><div class="in">${logoHTML()}<div class="grow"></div>
-      <span class="sync" id="sync"><i></i> 已同步</span>
-      <a class="btn s" href="#/help">❓ 使用说明</a></div>
-    <nav class="nav">${TABS.map(([k,i,n]) => `<a href="#/${k}" class="${active===k?"on":""}"><span class="i">${i}</span>${n}</a>`).join("")}</nav></header>
-    <main class="main" id="main">${v()}</main>`;
+  const nDebt = live(S.clients).filter(c => clientStats(c.id).debt > 0.5).length;
+  const nWh = live(S.whs).filter(w => whStats(w.id).owe > 0.005).length;
+  const badge = {clients: nDebt ? `<span class="bd r">${nDebt}</span>` : "", whs: nWh ? `<span class="bd">${nWh}</span>` : ""};
+  const rate = todayRate();
+  const d = new Date(), wd = "日一二三四五六"[d.getDay()];
+  document.body.classList.remove("drawer");
+  $("#root").innerHTML = `<div id="app">
+    <aside id="side">
+      <div class="me"><img src="icon-180.png" alt=""><b>Есхат Cargo</b><span>你好，Eskhat 👋</span></div>
+      <nav class="snav">${TABS.map(([k,i,n]) => `<a href="#/${k}" class="${active===k?"on":""}"><span class="ic">${i}</span>${n}${badge[k] || ""}</a>`).join("")}</nav>
+      <div class="promo"><b>📦 来货了？</b><p>记一单货，客户欠款自动增加</p><button class="btn p" data-act="ship">＋ 记一单货</button></div>
+      <button class="sout" id="logout">🚪 退出登录</button>
+    </aside>
+    <div id="mainCol">
+      <div id="bar" class="noprint"><button id="burger" aria-label="菜单">☰</button>
+        <h1>${S.route === "home" ? "你好 👋" : ""}</h1>
+        <span class="pill" style="cursor:default">📅 ${d.getMonth()+1} 月 ${d.getDate()} 日 · 周${wd}</span>
+        <button class="pill" id="ratePill" title="修改今日汇率">💱 今日汇率 1$ = <b>${rate ? fN(num(rate)) : "未设置"}</b>${rate ? " ₸" : ""}</button>
+        <span class="pill sync" id="sync" style="cursor:default"><i></i> 已同步</span>
+      </div>
+      <main class="main" id="main">${v()}</main>
+    </div>
+    <nav class="quick noprint">
+      <a href="#/home" class="${active==="home"?"on":""}"><span class="i">🏠</span>首页</a>
+      <a href="#/clients" class="${active==="clients"?"on":""}"><span class="i">👤</span>客户</a>
+      <a href="#" data-act="ship"><span class="i">➕</span>记货</a>
+      <a href="#/pays" class="${active==="pays"?"on":""}"><span class="i">💰</span>收付款</a>
+      <a href="#" id="qmenu"><span class="i">☰</span>菜单</a>
+    </nav></div>`;
+  $("#logout").onclick = logout;
+  $("#burger").onclick = () => document.body.classList.add("drawer");
+  $("#qmenu").onclick = e => { e.preventDefault(); document.body.classList.add("drawer"); };
+  document.body.onclick = e => { if (document.body.classList.contains("drawer") && !e.target.closest("#side") && !e.target.closest("#burger") && !e.target.closest("#qmenu")) document.body.classList.remove("drawer"); };
+  $("#ratePill").onclick = rateForm;
   const after = {home:aHome, clients:aClients, client:aClient, ships:aShips, pays:aPays, whs:aWhs, wh:aWh, profit:aProfit, report:aReport, log:aLog, settings:aSettings, more:aMore}[S.route];
   bindCommon(); if (after) after();
 }
 async function logout() { if (confirm("确定退出登录？")) { await sb.auth.signOut().catch(() => {}); S.user = null; renderLogin(); } }
 function bindCommon() {
-  $$("[data-go]").forEach(el => el.onclick = e => { e.preventDefault(); go(el.dataset.go); });
+  $$("[data-go]").forEach(el => el.onclick = e => { if (e.target.closest("[data-act]") && e.target.closest("[data-act]") !== el) return; e.preventDefault(); go(el.dataset.go); });
   $$("[data-act]").forEach(el => el.onclick = e => { e.preventDefault(); e.stopPropagation(); ACT[el.dataset.act](el.dataset.id, el); });
   $$("tr[data-ship]").forEach(el => el.onclick = () => shipForm(el.dataset.ship));
   $$("tr[data-pay]").forEach(el => el.onclick = () => payForm(el.dataset.pay));
@@ -234,6 +264,9 @@ const ACT = {
   client: (id) => clientForm(id), wh: (id) => whForm(id),
   stmt: (id) => statement(id),
   print: () => window.print(),
+  remind: (id) => remindForm(id),
+  calc: () => quoteCalc(),
+  rate: () => rateForm(),
 };
 
 /* ---------- 总览 ---------- */
@@ -252,7 +285,7 @@ function vHome() {
     <button class="act o" data-act="ship"><span class="i">📦</span><b>记一单货</b><span>客户欠款自动增加</span></button>
     <button class="act b" data-act="pay"><span class="i">💵</span><b>客户付钱</b><span>欠款自动减少</span></button>
     <button class="act n" data-act="whpay"><span class="i">🏭</span><b>付钱给仓库</b><span>记录付了多少</span></button>
-    <button class="act w" data-act="client"><span class="i">👤</span><b>新客户</b><span>添加客户资料</span></button>
+    <button class="act w" data-act="calc"><span class="i">🧮</span><b>报价计算器</b><span>客户问价时快速算</span></button>
   </div>
   ${firstUse ? `<div class="card" style="margin-bottom:22px"><h3>👋 第一次使用？按这 3 步开始</h3><div class="steps">
     <div class="step ${nW ? "done" : ""}"><span class="no">${nW ? "✓" : 1}</span><div class="tx">添加你的仓库<small>记货时要选择付给哪个仓库</small></div><button class="btn s" data-act="wh">添加仓库</button></div>
@@ -264,20 +297,20 @@ function vHome() {
     <div class="big num">${fT(total)}</div>
     <div class="meta"><span>≈ <b>${rate ? fU(total / rate) : "—"}</b></span><span><b>${debtors.length}</b> 位客户没结清</span></div>
     <div class="debts">${debtors.length ? debtors.map(({c, st}) => { const days = st.oldest ? daysSince(st.oldest) : 0; return `
-      <a class="debt ${days > 30 ? "hot" : ""}" href="#/client/${encodeURIComponent(c.id)}">
+      <div class="debt ${days > 30 ? "hot" : ""}" data-go="client/${encodeURIComponent(c.id)}" style="cursor:pointer">
         <span class="av">${esc((c.name||"?").slice(0,1).toUpperCase())}</span>
         <span class="who"><span class="n">${esc(c.name)} ${days > 30 ? '<span class="chip r">超过 30 天</span>' : ""}</span>
           <span class="d" style="display:block">${st.oldest ? (days ? "已欠 " + days + " 天" : "今天新欠") : ""}${st.lastPay ? " · 上次付款 " + st.lastPay : " · 还没付过款"}</span></span>
         <span class="a"><b class="num">${fT(st.debt)}</b><small>${rate ? "≈ " + fU(st.debt / rate) : ""}</small></span>
-        <span class="go">›</span>
-      </a>`; }).join("") : `<div class="debt"><span class="who"><span class="n">🎉 所有客户都结清了</span><span class="d" style="display:block">记货以后，欠钱的客户会显示在这里</span></span></div>`}
+        <button class="wa" data-act="remind" data-id="${c.id}" title="催款">💬</button>
+      </div>`; }).join("") : `<div class="debt"><span class="who"><span class="n">🎉 所有客户都结清了</span><span class="d" style="display:block">记货以后，欠钱的客户会显示在这里</span></span></div>`}
     </div>
   </section>
   <div class="grid g4" style="margin-top:22px">
-    <div class="card stat o"><div class="k">本月利润</div><div class="v num">${fU(ms.profit)}</div><div class="x">${monthName(m)}</div></div>
-    <div class="card stat"><div class="k">本月货件</div><div class="v num">${ms.ships.length} 单</div><div class="x">${fKg(ms.kg)}</div></div>
-    <div class="card stat b"><div class="k">本月收到</div><div class="v num">${fT(ms.recv)}</div><div class="x">${ms.cpays.length} 笔付款</div></div>
-    <a class="card stat r" href="#/whs" style="text-decoration:none;color:inherit"><div class="k">还要付给仓库</div><div class="v num">${fU(whOwe)}</div><div class="x">点这里查看 ›</div></a>
+    <div class="card stat o"><span class="ic">💹</span><div class="k">本月利润</div><div class="v num">${fU(ms.profit)}</div><div class="x">${monthName(m)}</div></div>
+    <div class="card stat"><span class="ic">📦</span><div class="k">本月货件</div><div class="v num">${ms.ships.length} 单</div><div class="x">${fKg(ms.kg)}</div></div>
+    <div class="card stat b"><span class="ic">💵</span><div class="k">本月收到</div><div class="v num">${fT(ms.recv)}</div><div class="x">${ms.cpays.length} 笔付款</div></div>
+    <a class="card stat r" href="#/whs" style="text-decoration:none;color:inherit"><span class="ic">🏭</span><div class="k">还要付给仓库</div><div class="v num">${fU(whOwe)}</div><div class="x">点这里查看 ›</div></a>
   </div>
   <div class="h" style="margin-top:28px"><h2 style="font-size:21px">最近记录</h2><div class="grow"></div><a href="#/log" class="sub">全部记录 ›</a></div>
   ${recent.length ? `<div class="tw"><table class="t"><tbody>
@@ -338,6 +371,7 @@ function vClient() {
       <button class="btn p" data-act="ship" data-id="${c.id}">📦 记一单货</button>
       <button class="btn bl" data-act="pay" data-id="${c.id}">💵 客户付钱</button>
       <button class="btn" data-act="stmt" data-id="${c.id}">🧾 对账单（中 / 俄）</button>
+      ${st.debt > 0.5 ? `<button class="btn" data-act="remind" data-id="${c.id}">💬 催款消息</button>` : ""}
       <button class="btn" data-act="client" data-id="${c.id}">✎ 编辑客户</button>
     </div></div>
   <div class="grid g4" style="margin-bottom:18px">
@@ -639,6 +673,72 @@ function aLog() {
   const mb = $("#lmore"); if (mb) mb.onclick = async () => { mb.disabled = true; await loadLog(false); render(); };
 }
 
+/* ---------- 今日汇率 ---------- */
+function rateForm() {
+  const cur = todayRate();
+  openModal(`<form id="rf">${mh("💱 今日汇率")}
+    <div class="fg"><div class="c12"><label class="f">1 美元 = 多少坚戈 ₸</label><input class="in" name="rate" inputmode="decimal" value="${esc(cur)}" required style="font-size:26px;font-weight:800"></div>
+    <div class="tip">保存后，新记的货件和美元付款会自动填这个汇率（每单还可以单独改）。已经记好的货件不会变。</div></div>
+    <div class="mf"><button type="button" class="btn" data-close>取消</button><button class="btn p" id="msave">保存</button></div></form>`);
+  const f = $("#rf"); f.rate.focus(); f.rate.select();
+  f.onsubmit = async e => { e.preventDefault(); const r = num(f.rate.value); if (!(r > 0)) { toast("请填写汇率", true); return; }
+    try { await saveSettings(Object.assign({}, S.settings, {rate: r, rateDate: today()})); closeModal(); toast("今日汇率已更新：1$ = " + fN(r) + " ₸"); render(); } catch (er) {} };
+}
+
+/* ---------- 催款消息 ---------- */
+function remindForm(id, lang) {
+  lang = lang || "ru";
+  const c = S.clients.find(x => x.id === id), st = clientStats(id), rate = refRate();
+  const days = st.oldest ? daysSince(st.oldest) : 0;
+  const tx = lang === "ru"
+    ? `Здравствуйте, ${c.name}!\nЭто Есхат Cargo. Напоминаем, что за доставку груза у вас остаток к оплате: ${fT(st.debt)}${rate ? " (≈ " + fU(st.debt / rate) + ")" : ""}.\n${st.lastPay ? "Последняя оплата: " + st.lastPay + ".\n" : ""}Пожалуйста, оплатите при возможности. Спасибо! 🙏`
+    : `${c.name} 您好！\n这里是 Есхат Cargo。提醒您，目前运费还有 ${fT(st.debt)}${rate ? "（约 " + fU(st.debt / rate) + "）" : ""} 未结清。\n${st.lastPay ? "上次付款：" + st.lastPay + "。\n" : ""}方便时请安排付款，谢谢！🙏`;
+  const phone = String(c.phone || "").replace(/\D/g, "");
+  openModal(`${mh("💬 给 " + esc(c.name) + " 发催款消息")}
+    <div class="row" style="margin-bottom:12px"><div class="seg" id="rl"><button data-l="ru" class="${lang==="ru"?"on":""}">Русский</button><button data-l="zh" class="${lang==="zh"?"on":""}">中文</button></div>
+      <span class="chip o">欠 ${fT(st.debt)}</span>${days ? `<span class="chip ${days > 30 ? "r" : ""}">已欠 ${days} 天</span>` : ""}</div>
+    <textarea class="in" id="rtx" style="min-height:170px">${esc(tx)}</textarea>
+    <p style="color:var(--mute);font-weight:700;font-size:14px;margin:8px 0 0">文字可以先改再发。${phone ? "" : "这位客户没有填电话，WhatsApp 按钮需要在「编辑客户」里填电话。"}</p>
+    <div class="mf"><button class="btn" id="rcopy">📋 复制文字</button>
+      <a class="btn n" id="rtg" target="_blank" rel="noopener">✈️ Telegram</a>
+      ${phone ? `<a class="btn p" id="rwa" target="_blank" rel="noopener">🟢 WhatsApp</a>` : ""}</div>`);
+  const txt = () => $("#rtx").value;
+  const upd = () => { $("#rtg").href = "https://t.me/share/url?url=" + encodeURIComponent(" ") + "&text=" + encodeURIComponent(txt()); const w = $("#rwa"); if (w) w.href = "https://wa.me/" + phone + "?text=" + encodeURIComponent(txt()); };
+  $("#rtx").oninput = upd; upd();
+  $$("#rl button").forEach(b => b.onclick = () => remindForm(id, b.dataset.l));
+  $("#rcopy").onclick = () => copyText(txt());
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast("已复制，可以粘贴发给客户"); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("已复制"); }
+}
+
+/* ---------- 报价计算器（不保存，只算） ---------- */
+function quoteCalc() {
+  const st = S.settings;
+  openModal(`<form id="qf">${mh("🧮 报价计算器")}
+    <div class="fg">
+      <div class="tip">客户问价时用：填重量和单价，马上算出要收多少坚戈、你赚多少。<b>不会保存</b>，也不会改欠款。</div>
+      <div class="c4"><label class="f">重量 / 数量</label><input class="in" name="q" inputmode="decimal" placeholder="例如 50"></div>
+      <div class="c4"><label class="f">计费方式</label><select class="in" name="basis">${Object.entries(BASIS).map(([k,n]) => `<option value="${k}" ${(st.basis||"kg")===k?"selected":""}>${n}</option>`).join("")}</select></div>
+      <div class="c4"><label class="f">汇率 1 $ = ? ₸</label><input class="in" name="rate" inputmode="decimal" value="${esc(todayRate())}"></div>
+      <div class="c4"><label class="f">给客户的单价 $</label><input class="in" name="price" inputmode="decimal" value="${esc(st.price||"")}"></div>
+      <div class="c4"><label class="f">仓库单价 $</label><input class="in" name="wh" inputmode="decimal" value="${esc(st.whPrice||"")}"></div>
+      <div class="c4"><label class="f">额外费用 $</label><input class="in" name="extra" inputmode="decimal"></div>
+      <div class="calc" id="qcalc"></div>
+    </div>
+    <div class="mf"><button type="button" class="btn" id="qcopy">📋 复制俄语报价</button><div class="grow"></div><button type="button" class="btn" data-close>关闭</button><button type="button" class="btn p" id="qship">按这个价格记一单货 →</button></div></form>`);
+  const f = $("#qf");
+  const read = () => ({q: num(f.q.value), basis: f.basis.value, rate: num(f.rate.value), price: num(f.price.value), wh: num(f.wh.value), extra: num(f.extra.value)});
+  const calc = x => { const usd = r2(x.q * x.price + x.extra), kzt = Math.round(usd * x.rate), wu = r2(x.q * x.wh); return {usd, kzt, wu, p: r2(usd - wu)}; };
+  const upd = () => { const x = read(), k = calc(x);
+    $("#qcalc").innerHTML = `<div class="o"><div class="k">客户付 $</div><div class="v num">${fU(k.usd)}</div></div><div class="o"><div class="k">客户付 ₸</div><div class="v num">${fT(k.kzt)}</div></div><div class="r"><div class="k">付仓库 $</div><div class="v num">${fU(k.wu)}</div></div><div class="${k.p < 0 ? "r" : "b"}"><div class="k">我赚 $</div><div class="v num">${fU(k.p)}</div><div class="f">${x.q ? "每" + BUNIT[x.basis] + " " + fU(k.p / x.q) : ""}</div></div>`; };
+  $$("input,select", f).forEach(el => el.addEventListener("input", upd)); upd(); f.q.focus();
+  $("#qcopy").onclick = () => { const x = read(), k = calc(x), u = {kg:"кг", cbm:"м³", pcs:"шт"}[x.basis];
+    copyText(`Есхат Cargo — расчёт доставки\n${fN(x.q)} ${u} × ${fU(x.price)}${x.extra ? " + " + fU(x.extra) : ""} = ${fU(k.usd)}\nКурс: 1$ = ${fN(x.rate)} ₸\nК оплате: ${fT(k.kzt)}`); };
+  $("#qship").onclick = () => { const x = read(); closeModal(); shipForm(null, {basis: x.basis, rate: x.rate || todayRate(), price: x.price || "", whPrice: x.wh || "", extra: x.extra || "", [x.basis === "cbm" ? "cbm" : x.basis === "pcs" ? "pcs" : "kg"]: x.q || ""}); };
+}
+
 /* ---------- 更多 ---------- */
 function vMore() {
   return `<div class="h"><h2>更多</h2></div><div class="tiles">
@@ -666,7 +766,7 @@ function vHelp() {
       <li>填仓库名字（例如「义乌仓」），可以写联系人、地址、备注 → <b>保存</b>。</li>
       <li>以后记货时就能选这个仓库，系统自动算出你还欠这个仓库多少钱。</li></ol></div>
     <div class="card"><h3><span class="no">2</span>记一单货（最常用）</h3><ol>
-      <li>首页点橙色的 <b>📦 记一单货</b>（或在客户页面点 <b>📦 记一单货</b>，客户会自动选好）。</li>
+      <li>首页点橙色的 <b>📦 记一单货</b>（或左边菜单下面的「＋ 记一单货」）（或在客户页面点 <b>📦 记一单货</b>，客户会自动选好）。</li>
       <li><b>客户</b>：输入名字，从列表里选；新客户直接输入名字，点「＋ 新建客户」。</li>
       <li>填 <b>物流单号</b>、<b>重量 kg</b>（也可以填件数、体积）。</li>
       <li>填 <b>客户单价 $</b> 和 <b>本单汇率</b>（1 美元 = 多少坚戈，每单可以不一样）。</li>
@@ -689,6 +789,11 @@ function vHelp() {
       <li>点 <b>📊 报表</b>：<b>月报</b>看每个月的利润、货量、收款、月底总欠款，可以打印或导出 Excel。</li>
       <li><b>全年利润</b>：每月利润柱状图，按客户、按仓库排名。</li>
       <li>利润 = 客户应付美元 − 付仓库美元，每单自动算。</li></ol></div>
+    <div class="card"><h3><span class="no">7</span>新功能</h3><ol>
+      <li><b>💱 今日汇率</b>：每天点一次最上面的「今日汇率」改成当天的汇率，新记的货就自动用这个汇率。</li>
+      <li><b>💬 催款</b>：首页欠款客户右边的 💬，或客户页面的「催款消息」，自动写好俄语 / 中文消息，可以直接发 WhatsApp、Telegram 或复制。</li>
+      <li><b>🧮 报价计算器</b>：客户问价时，填重量和单价马上算出多少坚戈、你赚多少；满意的话一键变成一单货。</li>
+      <li>左边菜单上的<b>红色数字</b> = 还有几位客户欠钱；黄色数字 = 还欠几个仓库的钱。</li></ol></div>
     <div class="card"><h3><span class="no">?</span>常见问题</h3>
       <div class="q">写错了怎么改？</div><div class="a">在任何列表里点那一行，就会打开修改窗口，改完点保存。修改前后的内容会自动记在「操作记录」里。</div>
       <div class="q">删错了怎么办？</div><div class="a">☰ 更多 → 🗑 回收站 → 点「恢复」。数据库不允许真正删除，所以不会丢。</div>
@@ -708,7 +813,7 @@ function vSettings() {
   <div class="grid g2">
     <form class="card" id="setf"><h3>默认值（新货件会自动填好，每单仍可以改）</h3>
       <div class="fg">
-        <div><label class="f">参考汇率 1 $ = ? ₸ <small>（总览把坚戈换算成美元时用）</small></label><input class="in" name="rate" inputmode="decimal" value="${esc(s.rate||"")}" placeholder="${lastRate() || "例如 520"}"></div>
+        <div><label class="f">今日汇率 1 $ = ? ₸ <small>（新货件自动填这个，也可以点左上角的汇率修改）</small></label><input class="in" name="rate" inputmode="decimal" value="${esc(s.rate||"")}" placeholder="${lastRate() || "例如 520"}"></div>
         <div><label class="f">默认计费方式</label><select class="in" name="basis">${Object.entries(BASIS).map(([k,n]) => `<option value="${k}" ${(s.basis||"kg")===k?"selected":""}>${n}</option>`).join("")}</select></div>
         <div><label class="f">默认客户单价 $</label><input class="in" name="price" inputmode="decimal" value="${esc(s.price||"")}"></div>
         <div><label class="f">默认仓库单价 $</label><input class="in" name="whPrice" inputmode="decimal" value="${esc(s.whPrice||"")}"></div>
@@ -790,7 +895,7 @@ function bindFooter(o, kind, label) {
 /* --- 货件表单 --- */
 function shipForm(id, preset) {
   const o = id ? S.ships.find(x => x.id === id) : null, st = S.settings;
-  let d = o ? Object.assign({}, o) : Object.assign({date: today(), basis: st.basis || "kg", rate: lastRate() || st.rate || "", price: st.price || "", whPrice: st.whPrice || ""}, preset || {});
+  let d = o ? Object.assign({}, o) : Object.assign({date: today(), basis: st.basis || "kg", rate: todayRate(), price: st.price || "", whPrice: st.whPrice || ""}, preset || {});
   if (!o && d.clientId) Object.assign(d, prefillFromClient(d.clientId));
   if (!o && !d.whId && live(S.whs).length === 1) d.whId = live(S.whs)[0].id;
   const v = k => esc(d[k] ?? "");
@@ -863,7 +968,7 @@ function payForm(id, preset) {
   const d = o ? Object.assign({}, o) : Object.assign({date: today()}, preset || {});
   const wh = d.kind === "wh";
   if (!d.cur) d.cur = wh ? "USD" : "KZT";
-  if (!o && !d.rate && d.cur === "USD") d.rate = lastRate();
+  if (!o && !d.rate && d.cur === "USD") d.rate = todayRate();
   const v = k => esc(d[k] ?? "");
   const curs = wh ? ["USD","CNY","KZT"] : ["KZT","USD","CNY"];
   openModal(`<form id="pf">${mh(o ? (wh ? "修改付仓库记录" : "修改客户付款") : (wh ? "付款给仓库" : "客户付款"))}
@@ -881,7 +986,7 @@ function payForm(id, preset) {
   const f = $("#pf");
   let cur = d.cur, method = d.method || "";
   const getP = mountPicker($("[data-pick]", f), upd);
-  $$("#cur button").forEach(b => b.onclick = () => { cur = b.dataset.c; $$("#cur button").forEach(x => x.classList.toggle("on", x === b)); if (!f.rate.value && cur === "USD" && !wh) f.rate.value = lastRate() || ""; upd(); });
+  $$("#cur button").forEach(b => b.onclick = () => { cur = b.dataset.c; $$("#cur button").forEach(x => x.classList.toggle("on", x === b)); if (!f.rate.value && cur === "USD" && !wh) f.rate.value = todayRate(); upd(); });
   $$("#met button").forEach(b => b.onclick = () => { const on = !b.classList.contains("on"); $$("#met button").forEach(x => x.classList.remove("on")); if (on) b.classList.add("on"); method = on ? b.textContent : ""; });
   $$("input", f).forEach(el => el.addEventListener("input", upd));
   const pa = $("#payall"); if (pa) pa.onclick = () => { const id2 = getP(); if (!id2) { toast("先选择客户", true); return; } const st = clientStats(id2), prev = o && !o.deleted && o.clientId === id2 ? calcPay(o).kzt : 0, owe = st.debt + prev; const r = num(f.rate.value); f.amount.value = cur === "KZT" ? Math.round(owe) : r > 0 ? r2(owe / r) : ""; upd(); };

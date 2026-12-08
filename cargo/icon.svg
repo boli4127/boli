@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#101a3d"/><rect x="12" y="16" width="40" height="32" rx="5" fill="#ff5a1f"/><g stroke="#c9400f" stroke-width="2.5"><path d="M20 20v24M28 20v24M36 20v24M44 20v24"/></g><rect x="17" y="34" width="30" height="9" rx="2" fill="#101a3d"/><text x="32" y="41.5" font-family="Arial" font-weight="800" font-size="7.5" fill="#fff" text-anchor="middle">ЕСХАТ</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a2f7a"/><stop offset="1" stop-color="#231236"/></linearGradient>
+    <radialGradient id="gl" cx=".8" cy=".15" r=".7"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".5"/><stop offset="1" stop-color="#ff8a4c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a5c"/><stop offset="1" stop-color="#ee5a24"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#gl)"/>
+  <!-- 速度线 -->
+  <g stroke="#fff" stroke-linecap="round" stroke-width="22">
+    <line x1="58" y1="196" x2="128" y2="196" opacity=".95"/>
+    <line x1="34" y1="244" x2="128" y2="244" opacity=".75"/>
+    <line x1="70" y1="292" x2="128" y2="292" opacity=".55"/>
+  </g>
+  <!-- 货箱 -->
+  <rect x="146" y="146" width="206" height="196" rx="24" fill="url(#box)"/>
+  <rect x="146" y="146" width="206" height="196" rx="24" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="4"/>
+  <g stroke="#fff" stroke-opacity=".35" stroke-width="8" stroke-linecap="round">
+    <line x1="196" y1="180" x2="196" y2="300"/><line x1="249" y1="180" x2="249" y2="300"/><line x1="302" y1="180" x2="302" y2="300"/>
+  </g>
+  <!-- 车头 -->
+  <path d="M352 200 H410 Q426 200 435 214 L470 270 Q478 283 478 298 V326 Q478 342 462 342 H352 Z" fill="#fff"/>
+  <path d="M372 220 H404 Q412 220 417 228 L444 272 H372 Z" fill="#3b1e57"/>
+  <!-- 底盘 -->
+  <rect x="140" y="330" width="342" height="26" rx="13" fill="#fff"/>
+  <!-- 轮子 -->
+  <g>
+    <circle cx="214" cy="364" r="44" fill="#1d0f2d" stroke="#fff" stroke-width="10"/>
+    <circle cx="214" cy="364" r="15" fill="#ff8a4c"/>
+    <circle cx="406" cy="364" r="44" fill="#1d0f2d" stroke="#fff" stroke-width="10"/>
+    <circle cx="406" cy="364" r="15" fill="#ff8a4c"/>
+  </g>
+</svg>
