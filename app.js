@@ -13,7 +13,7 @@ const CATS={in:["货款","换汇收入","服务费","佣金","退款","其他收
 const DEFAULT_SETTINGS={rates:{CNY:7.10,KZT:505},updated:""};
 const DEFAULT_PUB={company:CFG.company||"Boli",contact:"",notice:"",updated:"",published:false,
   pairs:[{b:"CNY",q:"KZT",buy:"",sell:"",on:true},{b:"USD",q:"KZT",buy:"",sell:"",on:true},{b:"USD",q:"CNY",buy:"",sell:"",on:false}]};
-const ORDER_ST={new:"待确认",confirmed:"已确认",done:"已完成",cancelled:"已取消"};
+const ORDER_ST={new:"待确认",confirmed:"已确认",done:"已完成",cancelled:"已取消",rejected:"未接受"};
 
 let PUB=JSON.parse(JSON.stringify(DEFAULT_PUB));
 const S={role:"loading",txns:new Map(),clients:new Map(),orders:new Map(),settings:{...DEFAULT_SETTINGS,rates:{...DEFAULT_SETTINGS.rates}},
@@ -27,7 +27,10 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const pad=n=>String(n).padStart(2,"0");
 const isoD=x=>x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate());
 const today=()=>isoD(new Date());
-const num=v=>{const n=parseFloat(String(v??"").replace(/[,\s]/g,""));return isFinite(n)?n:0};
+// "70,5" (iPad in a Russian/Kazakh region types a comma for the decimal point) → 70.5; "1,234,567" and "1,234.5" still work
+const num=v=>{let s=String(v??"").replace(/[\s\u00a0']/g,"");
+  if(s.includes(","))s=s.includes(".")||(s.match(/,/g)||[]).length>1?s.replace(/,/g,""):s.replace(",",".");
+  const n=parseFloat(s);return isFinite(n)?n:0};
 function fmt(n,cur,opts={}){
   const dec=opts.dec??(cur==="KZT"?0:2);
   const s=Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:dec,maximumFractionDigits:dec});
@@ -95,7 +98,7 @@ async function fetchAll(table,cols){
 function track(p){
   S.save.pending++;S.save.error=false;paintSave();
   return p.then(v=>{S.save.pending--;S.save.last=Date.now();paintSave();return v},e=>{S.save.pending--;S.save.error=true;paintSave();
-    toast(/JWT|auth|session/i.test(e&&e.message||"")?"登录已过期，请重新登录":"没有保存成功，请检查网络。改动已保留在页面上，稍后会再试");console.error(e);retryLater();throw e});
+    const em=e&&e.message||"";toast(/JWT|auth|session/i.test(em)?"登录已过期，请重新登录":/orders_status_chk|want_rate/.test(em)?"数据库还是旧版：请在 Supabase 的 SQL Editor 把新版 setup.sql 再运行一次":"没有保存成功，请检查网络。改动已保留在页面上，稍后会再试");console.error(e);retryLater();throw e});
 }
 let retryTimer=null;
 function retryLater(){clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(S.role==="owner")syncAll(true)},15000)}
@@ -164,6 +167,8 @@ async function boot(){
   if(session){await enterAdmin(session);return}   // the owner's own device goes straight to the back office
   S.role="client";render();
   await loadPublic();render();refreshMyOrders();
+  setInterval(()=>{if(!document.hidden&&S.role==="client")refreshMyOrders()},60000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S.role==="client")refreshMyOrders()});
 }
 async function loadPublic(){try{const d=await q(sb.from("settings").select("value").eq("key","public").maybeSingle());if(d&&d.value)PUB={...DEFAULT_PUB,...d.value}}catch(e){}}
 function toClient(){S.role="client";S.preview=false;S.showLogin=false;shellRole=null;S.txns.clear();S.orders.clear();S.clients.clear();S.loaded=false;document.title="Boli · 汇率与换汇预约";render();window.scrollTo({top:0})}
@@ -362,36 +367,63 @@ function orderProfit(o,D){
 }
 function viewOrders(){
   const D=S.disp,all=[...S.orders.values()].sort((a,b)=>(b.created_at||"").localeCompare(a.created_at||""));
-  const groups={open:all.filter(o=>o.status==="new"||o.status==="confirmed"),done:all.filter(o=>o.status==="done"),cancelled:all.filter(o=>o.status==="cancelled"),all};
+  const groups={open:all.filter(o=>o.status==="new"||o.status==="confirmed"),done:all.filter(o=>o.status==="done"),cancelled:all.filter(o=>o.status==="cancelled"||o.status==="rejected"),all};
   const list=groups[S.of]||groups.open;
   const est=groups.open.reduce((s,o)=>s+orderProfit(o,D),0);
   return `<section class="card" style="display:grid;gap:14px">
     <h2>客户订单 <span class="hint">客户在网站首页提交的换汇预约，实时出现在这里</span></h2>
-    <div class="ctrls"><div class="seg light">${[["open","待处理"],["done","已完成"],["cancelled","已取消"],["all","全部"]].map(([k,l])=>`<button type="button" data-of="${k}" aria-pressed="${S.of===k}">${l} ${groups[k].length}</button>`).join("")}</div>
+    <div class="ctrls"><div class="seg light">${[["open","待处理"],["done","已完成"],["cancelled","取消/未接受"],["all","全部"]].map(([k,l])=>`<button type="button" data-of="${k}" aria-pressed="${S.of===k}">${l} ${groups[k].length}</button>`).join("")}</div>
       ${groups.open.length?`<span class="hint" style="font-size:12px;color:var(--muted)">待处理订单按内部汇率预计利润 <b class="num ${est<0?"neg":"pos"}">${fmt(est,D,{plus:true})}</b></span>`:""}</div>
     ${list.length?`<div class="orders">${list.map(o=>orderCard(o,D)).join("")}</div>`:`<div class="empty-note">${S.of==="open"?"现在没有待处理的订单。客户在网站首页提交预约后，会马上出现在这里。":"没有订单"}</div>`}
   </section>`;
 }
+// what the client asked for, and how it compares with the website quote
+const wantFactor=o=>o.want_base===o.from_cur?num(o.want_rate):(num(o.want_rate)?1/num(o.want_rate):0);
+function wantBox(o){
+  if(!num(o.want_rate))return "";const site=pubRate(PUB,o.from_cur,o.to_cur),p=dealPair(o.from_cur,o.to_cur),wf=wantFactor(o);
+  return `<div class="owant"><div class="owant-t"><small>客户期望汇率</small><b>1 ${esc(o.want_base)} = ${sig(num(o.want_rate))} ${esc(o.want_quote)}</b>
+    <span>按期望，客户得 ${fmt(num(o.amount)*wf,o.to_cur)}${site?` · 网站报价 1 ${p.b} = ${sig(factorToDeal(o.from_cur,o.to_cur,site))} ${p.q}`:""}</span></div>
+    ${o.status==="new"?`<div class="oacts"><button class="btn primary" type="button" data-oact="acceptwant">✓ 接受期望汇率</button><button class="btn danger" type="button" data-oact="reject">✕ 不接受</button></div>`:""}</div>`;
+}
+// default reply texts in the client's own language; the owner can edit them in the reply box
+function orderMsg(o,kind){
+  const ru=o.lang==="ru",p=dealPair(o.from_cur,o.to_cur),site=pubRate(PUB,o.from_cur,o.to_cur);
+  const siteTxt=site?`1 ${p.b} = ${sig(factorToDeal(o.from_cur,o.to_cur,site))} ${p.q}`:"",want=num(o.want_rate)?`1 ${o.want_base} = ${sig(num(o.want_rate))} ${o.want_quote}`:"",get=fmt(num(o.to_amount),o.to_cur);
+  if(kind==="accept")return ru?`Заявка #${o.code} принята по вашему курсу ${want}. Вы получите ${get}. Скоро свяжемся с вами.`:`您的订单 #${o.code} 已按您的期望汇率 ${want} 接受，您将得到 ${get}。我们会尽快联系您。`;
+  if(kind==="rejected"||kind==="reject")return ru?`Извините, по заявке #${o.code} не можем обменять${want?" по курсу "+want:""}.${siteTxt?` Сегодня наш курс ${siteTxt} — будем рады новой заявке.`:""}`:`抱歉，订单 #${o.code} 暂时不能${want?"按您的期望汇率 "+want:"按这个条件"}成交。${siteTxt?`今天的汇率是 ${siteTxt}，欢迎按这个汇率重新预约。`:""}`;
+  if(kind==="confirmed")return ru?`Заявка #${o.code} подтверждена: вы получите ${get}. Скоро свяжемся с вами.`:`您的订单 #${o.code} 已确认，您将得到 ${get}。我们会尽快联系您。`;
+  if(kind==="done")return ru?`Заявка #${o.code} выполнена. Спасибо!`:`您的订单 #${o.code} 已完成，谢谢！`;
+  if(kind==="cancelled")return ru?`Заявка #${o.code} отменена.`:`您的订单 #${o.code} 已取消。`;
+  return "";
+}
+function waLink(o,text){const d=String(o.phone||"").replace(/\D/g,"");return d.length>=7&&text?`https://wa.me/${d}?text=${encodeURIComponent(text)}`:""}
 function orderCard(o,D){
   const p=orderProfit(o,D),st=o.status;
   return `<div class="ocard st-${esc(st)}" data-oid="${esc(o.id)}">
     <div class="ohead"><span class="chip ost-${esc(st)}">${ORDER_ST[st]||esc(st)}</span><span class="num ocode">#${esc(o.code)}</span><span class="otime">${esc(fmtTime(o.created_at))}</span></div>
     <div class="owho"><b>${esc(o.name)}</b><button class="linkbtn num" type="button" data-copy="${esc(o.phone)}">${esc(o.phone)}</button></div>
     <div class="odeal"><div><small>客户付</small><b class="num">${fmt(num(o.amount),o.from_cur)}</b></div><span class="arrow">→</span><div><small>客户得</small><b class="num">${fmt(num(o.to_amount),o.to_cur)}</b></div></div>
+    ${wantBox(o)}
     ${st==="new"||st==="confirmed"?(()=>{const p=dealPair(o.from_cur,o.to_cur);return `<div class="field orate"><label for="or-${esc(o.id)}">本单汇率 · 1 ${p.b} = ? ${p.q}<small>可以按这位客户单独改，客户得的金额自动重算</small></label><input id="or-${esc(o.id)}" data-orate="${esc(o.id)}" inputmode="decimal" value="${plain(factorToDeal(o.from_cur,o.to_cur,num(o.rate)))}"></div>`})():""}
     <div class="ometa"><span>汇率 ${rateLine(o.from_cur,o.to_cur,num(o.rate))}</span>${o.method?`<span>${esc(o.method)}</span>`:""}${o.want_date?`<span>希望 ${esc(o.want_date)}</span>`:""}<span class="${p<0?"neg":"pos"}">预计利润 ${fmt(p,D,{plus:true})}</span></div>
     ${o.note?`<div class="onote">客户备注：${esc(o.note)}</div>`:""}
     <div class="field"><label for="an-${esc(o.id)}">给客户的回复（客户查订单时能看到）</label><input id="an-${esc(o.id)}" data-anote="${esc(o.id)}" value="${esc(o.admin_note||"")}" placeholder="例如：明天 10 点到店，带护照"></div>
-    <div class="oacts">${st==="new"?`<button class="btn primary" type="button" data-oact="confirm">确认订单</button>`:""}
+    <div class="oacts">${st==="new"?`<button class="btn primary" type="button" data-oact="confirm">确认订单</button>${o.want_rate?"":`<button class="btn danger" type="button" data-oact="reject">不接受</button>`}`:""}
       ${st==="new"||st==="confirmed"?`<button class="btn gold" type="button" data-oact="book">完成并记账</button><button class="btn danger" type="button" data-oact="cancel">取消</button>`:""}
       ${st==="done"&&o.txn_id&&S.txns.has(o.txn_id)?`<button class="btn" type="button" data-oact="open">查看账目</button>`:""}
-      ${st==="cancelled"?`<button class="btn" type="button" data-oact="reopen">恢复订单</button>`:""}</div>
+      ${st==="cancelled"||st==="rejected"?`<button class="btn" type="button" data-oact="reopen">恢复订单</button>`:""}
+      ${st!=="new"&&waLink(o,o.admin_note||orderMsg(o,st))?`<a class="btn wa" href="${esc(waLink(o,o.admin_note||orderMsg(o,st)))}" target="_blank" rel="noopener">WhatsApp 通知客户</a>`:""}</div>
   </div>`;
 }
 async function orderAction(id,act,btn){
   const o=S.orders.get(id);if(!o)return;
   if(act==="confirm")return updateOrder(id,{status:"confirmed"}).then(()=>toast("已确认，客户查订单时能看到")).catch(()=>{});
   if(act==="reopen")return updateOrder(id,{status:"new"}).catch(()=>{});
+  if(act==="acceptwant"){const wf=wantFactor(o);if(!wf)return;const to=+(num(o.amount)*wf).toFixed(2),note=(o.admin_note||"").trim()||orderMsg({...o,to_amount:to},"accept");
+    return updateOrder(id,{rate:+wf.toFixed(10),to_amount:to,status:"confirmed",admin_note:note}).then(()=>toast("已接受期望汇率，客户查订单时会看到")).catch(()=>{})}
+  if(act==="reject"){if(!btn.classList.contains("armed")){btn.classList.add("armed");btn.textContent="确认不接受？";return}
+    const note=(o.admin_note||"").trim()||orderMsg(o,"reject");
+    return updateOrder(id,{status:"rejected",admin_note:note}).then(()=>toast("已回复客户：不接受。可以再点「WhatsApp 通知客户」")).catch(()=>{})}
   if(act==="cancel"){if(!btn.classList.contains("armed")){btn.classList.add("armed");btn.textContent="确认取消？";return}return updateOrder(id,{status:"cancelled"}).then(()=>toast("订单已取消")).catch(()=>{})}
   if(act==="open")return openTx(o.txn_id);
   if(act==="book"){
@@ -557,7 +589,8 @@ const L={
     order:"在线预约换汇",orderSub:"选好方向和金额，我们确认后会联系你。",pay:"我付",get:"我要换成",amount:"金额",estimate:"预计可得",rate:"汇率",
     name:"姓名",phone:"电话 / WhatsApp / 微信",method:"交割方式",methods:["当面现金","银行转账","其他"],date:"希望日期",note:"备注（可选）",submit:"提交预约",sending:"正在提交…",
     ok:"预约成功！",code:"订单号",keep:"请保存订单号，用它随时查询进度。我们会尽快联系你。",again:"再预约一笔",my:"我的订单",lookup:"查询订单",lookupPh:"输入订单号",check:"查询",notfound:"没有找到这个订单号",reply:"我们的回复",
-    st:{new:"待确认",confirmed:"已确认",done:"已完成",cancelled:"已取消"},contact:"联系我们",copy:"复制",copied:"已复制",
+    st:{new:"待确认",confirmed:"已确认",done:"已完成",cancelled:"已取消",rejected:"未接受"},contact:"联系我们",
+    want:"期望汇率（可选）",wantHint:"想要更好的汇率可以填，我们会回复接受或不接受",wantGet:"按期望汇率可得",needOk:"需我们确认",newReply:"你的订单有新回复",see:"查看",yourWant:"期望",copy:"复制",copied:"已复制",
     disc:"汇率仅供参考，以我们确认的订单为准。",preview:"这是客户看到的页面（预览）",back:"返回后台",noconv:"暂无这个方向的汇率",
     hello:["你好！","欢迎~","换汇吗？"],login:"内部管理登录",
     err:{missing_contact:"请填写姓名和电话",bad_amount:"请输入正确的金额",no_rate:"这个方向暂时不能预约，请直接联系我们",bad_currency:"请选择两种不同的币种",busy:"现在提交的人太多，请稍后再试",fail:"提交失败，请检查网络后重试，或直接联系我们"}},
@@ -569,13 +602,18 @@ const L={
     order:"Заявка на обмен",orderSub:"Выберите направление и сумму — мы подтвердим и свяжемся с вами.",pay:"Я отдаю",get:"Хочу получить",amount:"Сумма",estimate:"Вы получите примерно",rate:"Курс",
     name:"Имя",phone:"Телефон / WhatsApp",method:"Способ",methods:["Наличные при встрече","Банковский перевод","Другое"],date:"Желаемая дата",note:"Комментарий (необязательно)",submit:"Отправить заявку",sending:"Отправляем…",
     ok:"Заявка принята!",code:"Номер заявки",keep:"Сохраните номер — по нему можно проверить статус. Мы скоро свяжемся с вами.",again:"Новая заявка",my:"Мои заявки",lookup:"Проверить заявку",lookupPh:"Номер заявки",check:"Проверить",notfound:"Заявка не найдена",reply:"Наш ответ",
-    st:{new:"Ожидает",confirmed:"Подтверждена",done:"Выполнена",cancelled:"Отменена"},contact:"Контакты",copy:"Копировать",copied:"Скопировано",
+    st:{new:"Ожидает",confirmed:"Подтверждена",done:"Выполнена",cancelled:"Отменена",rejected:"Не принята"},contact:"Контакты",
+    want:"Желаемый курс (необязательно)",wantHint:"Хотите другой курс — укажите, мы ответим: принимаем или нет",wantGet:"По желаемому курсу",needOk:"после нашего подтверждения",newReply:"По вашей заявке есть ответ",see:"Посмотреть",yourWant:"желаемый",copy:"Копировать",copied:"Скопировано",
     disc:"Курс справочный, окончательный — в подтверждённой заявке.",preview:"Так страницу видят клиенты (предпросмотр)",back:"Вернуться",noconv:"Нет курса для этого направления",
     hello:["Сәлем!","Привет!","Обмен?"],login:"Вход для персонала",
     err:{missing_contact:"Укажите имя и телефон",bad_amount:"Введите корректную сумму",no_rate:"Это направление сейчас недоступно, свяжитесь с нами",bad_currency:"Выберите две разные валюты",busy:"Слишком много заявок, попробуйте чуть позже",fail:"Не удалось отправить. Проверьте интернет или свяжитесь с нами"}}
 };
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
-const OF={from:"CNY",to:"KZT",amount:"10000",name:"",phone:"",method:0,date:"",note:"",result:null,sending:false,err:""};
+const OF={from:"CNY",to:"KZT",amount:"10000",want:"",name:"",phone:"",method:0,date:"",note:"",result:null,sending:false,err:""};
+let SEEN={};try{SEEN=JSON.parse(lsGet("boli-myseen")||"{}")}catch(e){SEEN={}}
+const seenKey=s=>s?s.status+"|"+(s.admin_note||""):"";
+const isFresh=c=>{const s=myStatus.get(c);return !!s&&SEEN[c]!==undefined&&SEEN[c]!==seenKey(s)};
+function markSeen(){for(const c of MY){const s=myStatus.get(c);if(s)SEEN[c]=seenKey(s)}lsSet("boli-myseen",JSON.stringify(SEEN))}
 let MY=[];try{MY=JSON.parse(lsGet("boli-myorders")||"[]")}catch(e){MY=[]}
 const myStatus=new Map();
 function hasVal(v){return v!==""&&v!=null&&num(v)>0}
@@ -652,6 +690,7 @@ function publicPage(P,preview){
     ${scene(T)}
   </div></section>
   <main class="pbody wrap">
+    ${MY.some(isFresh)?`<div class="replybanner"><span>📩 ${esc(T.newReply)}</span><button class="btn gold" type="button" id="seeReplies">${esc(T.see)}</button></div>`:""}
     <section id="rates" class="psec"><div class="sechead"><h2>${esc(T.board)}</h2><p>${esc(T.boardSub)}</p></div>
       ${ok?`<div class="rates">${ps.map((p,i)=>rateCard(p,T,i)).join("")}</div>`:`<div class="glass emptystate"><div class="sleepy">${coin3d("CNY",90)}<span>💤</span></div><p>${esc(T.none)}</p></div>`}
     </section>
@@ -684,6 +723,7 @@ function orderSection(P,T,preview){
       <div class="field"><label for="of-to">${esc(T.get)}</label><select id="of-to" class="bigsel">${opts(OF.to)}</select></div>
     </div>
     <div class="quotebox" id="of-quote"></div>
+    ${(()=>{const p=dealPair(OF.from,OF.to),site=pubRate(P,OF.from,OF.to);return `<div class="field wantbox"><label for="of-want">${esc(T.want)} · 1 ${p.b} = ? ${p.q}<small>${esc(T.wantHint)}</small></label><input id="of-want" inputmode="decimal" value="${esc(OF.want)}" placeholder="${site?esc(sig(factorToDeal(OF.from,OF.to,site))):""}"></div>`})()}
     <div class="fgrid">
       <div class="field"><label for="of-name">${esc(T.name)}</label><input id="of-name" autocomplete="name" value="${esc(OF.name)}"></div>
       <div class="field"><label for="of-phone">${esc(T.phone)}</label><input id="of-phone" autocomplete="tel" inputmode="tel" value="${esc(OF.phone)}"></div>
@@ -696,24 +736,26 @@ function orderSection(P,T,preview){
   </form>`;
 }
 function myOrdersSection(T){
-  return `<div class="glass lookup"><h2>🔎 ${esc(MY.length?T.my:T.lookup)}</h2>
-    ${MY.length?`<div class="mylist">${MY.slice(0,8).map(c=>{const s=myStatus.get(c);return `<div class="myrow"><span class="num">#${esc(c)}</span>${s?`<span>${fmt(num(s.amount),s.from_cur)} → ${fmt(num(s.to_amount),s.to_cur)}</span><span class="chip ost-${esc(s.status)}">${esc(T.st[s.status]||s.status)}</span>`:"<span></span><span></span>"}${s&&s.admin_note?`<div class="myreply">💬 ${esc(T.reply)}：${esc(s.admin_note)}</div>`:""}</div>`}).join("")}</div>`:""}
+  return `<div class="glass lookup" id="myorders"><h2>🔎 ${esc(MY.length?T.my:T.lookup)}</h2>
+    ${MY.length?`<div class="mylist">${MY.slice(0,8).map(c=>{const s=myStatus.get(c);return `<div class="myrow${isFresh(c)?" fresh":""}"><span class="num">#${esc(c)}${isFresh(c)?' <i class="newdot">NEW</i>':""}</span>${s?`<span>${fmt(num(s.amount),s.from_cur)} → ${fmt(num(s.to_amount),s.to_cur)}${num(s.want_rate)?` · ${esc(T.yourWant)} 1 ${esc(s.want_base)} = ${sig(num(s.want_rate))} ${esc(s.want_quote)}`:""}</span><span class="chip ost-${esc(s.status)}">${esc(T.st[s.status]||s.status)}</span>`:"<span></span><span></span>"}${s&&s.admin_note?`<div class="myreply">💬 ${esc(T.reply)}：${esc(s.admin_note)}</div>`:""}</div>`}).join("")}</div>`:""}
     <form class="conv-row" id="lookupForm"><input id="lk-code" placeholder="${esc(T.lookupPh)}" autocomplete="off"><button class="btn ghost-light" type="submit">${esc(T.check)}</button></form>
     <div id="lk-out"></div></div>`;
 }
 async function refreshMyOrders(){
   if(!sb||!MY.length)return;
-  for(const c of MY.slice(0,8)){try{const d=await q(sb.rpc("order_status",{p_code:c}));if(d)myStatus.set(c,d)}catch(e){}}
+  for(const c of MY.slice(0,8)){try{const d=await q(sb.rpc("order_status",{p_code:c}));if(d){myStatus.set(c,d);if(SEEN[c]===undefined)SEEN[c]=seenKey(d)}}catch(e){}}
+  lsSet("boli-myseen",JSON.stringify(SEEN));
   if(S.role==="client"&&!document.activeElement?.closest?.("form"))render();
 }
 function updateQuote(){
   const box=$("#of-quote");if(!box)return;const T=L[S.lang]||L.zh,P=S.preview?previewPub():PUB;
   const r=pubRate(P,OF.from,OF.to),amt=num(OF.amount);
-  box.innerHTML=OF.from===OF.to?`<span>${esc(T.err.bad_currency)}</span>`:r?`<span>${esc(T.estimate)}</span><b>${fmt(amt*r,OF.to)}</b><small>${esc(T.rate)} ${rateLine(OF.from,OF.to,r)}</small>`:`<span>${esc(T.noconv)}</span>`;
+  const wf=num(OF.want)?dealToFactor(OF.from,OF.to,num(OF.want)):0;
+  box.innerHTML=OF.from===OF.to?`<span>${esc(T.err.bad_currency)}</span>`:r?`<span>${esc(T.estimate)}</span><b>${fmt(amt*r,OF.to)}</b><small>${esc(T.rate)} ${rateLine(OF.from,OF.to,r)}</small>${wf?`<small class="wantline">${esc(T.wantGet)} ${fmt(amt*wf,OF.to)}（${esc(T.needOk)}）</small>`:""}`:`<span>${esc(T.noconv)}</span>`;
   document.querySelectorAll(".qdir").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.qf===OF.from&&b.dataset.qt===OF.to)));
 }
 function readOF(){const g=id=>{const el=$("#"+id);return el?el.value:""};
-  if(!$("#orderForm"))return;OF.amount=g("of-amount");OF.from=g("of-from");OF.to=g("of-to");OF.name=g("of-name");OF.phone=g("of-phone");OF.method=+g("of-method")||0;OF.date=g("of-date");OF.note=g("of-note")}
+  if(!$("#orderForm"))return;OF.amount=g("of-amount");OF.want=g("of-want");OF.from=g("of-from");OF.to=g("of-to");OF.name=g("of-name");OF.phone=g("of-phone");OF.method=+g("of-method")||0;OF.date=g("of-date");OF.note=g("of-note")}
 async function submitOrder(){
   readOF();const T=L[S.lang]||L.zh,err=$("#of-err");
   const fail=m=>{OF.err=m;err.textContent=m;err.hidden=false};
@@ -723,9 +765,11 @@ async function submitOrder(){
   if(!sb)return fail(T.err.fail);
   OF.sending=true;OF.err="";render();
   try{
-    const d=await q(sb.rpc("place_order",{p:{from:OF.from,to:OF.to,amount:num(OF.amount),name:OF.name.trim(),phone:OF.phone.trim(),method:T.methods[OF.method],date:OF.date,note:OF.note.trim(),lang:S.lang}}));
+    const wp=dealPair(OF.from,OF.to),want=num(OF.want)>0?{want_rate:num(OF.want),want_base:wp.b,want_quote:wp.q}:{};
+    const d=await q(sb.rpc("place_order",{p:{...want,from:OF.from,to:OF.to,amount:num(OF.amount),name:OF.name.trim(),phone:OF.phone.trim(),method:T.methods[OF.method],date:OF.date,note:OF.note.trim(),lang:S.lang}}));
     OF.result=d;OF.sending=false;MY=[d.code,...MY.filter(c=>c!==d.code)].slice(0,20);lsSet("boli-myorders",JSON.stringify(MY));
-    myStatus.set(d.code,{code:d.code,status:"new",from_cur:OF.from,to_cur:OF.to,amount:num(OF.amount),to_amount:d.to_amount});
+    myStatus.set(d.code,{code:d.code,status:"new",from_cur:OF.from,to_cur:OF.to,amount:num(OF.amount),to_amount:d.to_amount,...(want.want_rate?want:{})});
+    SEEN[d.code]=seenKey(myStatus.get(d.code));lsSet("boli-myseen",JSON.stringify(SEEN));OF.want="";
     render();const okp=document.querySelector(".okpanel");if(okp)okp.scrollIntoView({behavior:"smooth",block:"center"});
   }catch(e){OF.sending=false;const key=Object.keys(T.err).find(k=>(e.message||"").includes(k));OF.err=T.err[key]||T.err.fail;render()}
 }
@@ -769,13 +813,14 @@ function bindPublic(){
     document.querySelectorAll(".qdir").forEach(b=>b.onclick=()=>{readOF();OF.from=b.dataset.qf;OF.to=b.dataset.qt;render()});
     updateQuote();
   }
+  const sr=$("#seeReplies");if(sr)sr.onclick=()=>{const el=$("#myorders");if(el)el.scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>{markSeen();render()},1600)};
   const cp=$("#copyCode");if(cp)cp.onclick=()=>copyText(OF.result.code,$("#okcode"));
   const ag=$("#orderAgain");if(ag)ag.onclick=()=>{OF.result=null;render()};
   const lf=$("#lookupForm");if(lf)lf.onsubmit=async e=>{e.preventDefault();const T=L[S.lang]||L.zh,code=$("#lk-code").value.trim().toUpperCase(),out=$("#lk-out");if(!code)return;
     if(!sb){out.textContent=T.notfound;return}
     try{const d=await q(sb.rpc("order_status",{p_code:code}));
       if(!d){out.innerHTML=`<div class="empty-note">🤔 ${esc(T.notfound)}</div>`;return}
-      myStatus.set(d.code,d);if(!MY.includes(d.code)){MY=[d.code,...MY].slice(0,20);lsSet("boli-myorders",JSON.stringify(MY))}render();
+      myStatus.set(d.code,d);SEEN[d.code]=seenKey(d);lsSet("boli-myseen",JSON.stringify(SEEN));if(!MY.includes(d.code)){MY=[d.code,...MY].slice(0,20);lsSet("boli-myorders",JSON.stringify(MY))}render();
     }catch(err){out.innerHTML=`<div class="empty-note">${esc(T.err.fail)}</div>`}};
   if(!bindPublic.counted){bindPublic.counted=true;countUp()}
 }

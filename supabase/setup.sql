@@ -53,9 +53,14 @@ create table if not exists public.orders (
 );
 create index if not exists orders_created_idx on public.orders (created_at desc);
 
-do $$ begin
-  alter table public.orders add constraint orders_status_chk check (status in ('new','confirmed','done','cancelled'));
-exception when duplicate_object then null; end $$;
+-- 客户的期望汇率（可选），写成 1 want_base = want_rate want_quote
+alter table public.orders add column if not exists want_rate  numeric;
+alter table public.orders add column if not exists want_base  text;
+alter table public.orders add column if not exists want_quote text;
+
+-- 状态：new 待确认 / confirmed 已确认 / done 已完成 / cancelled 已取消 / rejected 未接受（客户能看到回复）
+alter table public.orders drop constraint if exists orders_status_chk;
+alter table public.orders add constraint orders_status_chk check (status in ('new','confirmed','done','cancelled','rejected'));
 
 -- ---------- 权限：只有管理员能读写账本 ----------
 alter table public.admins   enable row level security;
@@ -170,7 +175,15 @@ declare
   v_rate numeric;
   v_out  numeric;
   v_code text;
+  v_want numeric;
+  v_wb   text := upper(coalesce(p ->> 'want_base', ''));
+  v_wq   text := upper(coalesce(p ->> 'want_quote', ''));
 begin
+  begin v_want := nullif(p ->> 'want_rate', '')::numeric; exception when others then v_want := null; end;
+  if v_want is not null and (v_want <= 0 or v_want > 1e9
+     or not ((v_wb = v_from and v_wq = v_to) or (v_wb = v_to and v_wq = v_from))) then
+    v_want := null;
+  end if;
   begin v_amt := (p ->> 'amount')::numeric; exception when others then v_amt := null; end;
   if v_from not in ('USD','KZT','CNY') or v_to not in ('USD','KZT','CNY') or v_from = v_to then
     raise exception 'bad_currency';
@@ -188,9 +201,10 @@ begin
     v_code := upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 8));
     exit when not exists (select 1 from public.orders where code = v_code);
   end loop;
-  insert into public.orders (code, name, phone, from_cur, to_cur, amount, rate, to_amount, method, want_date, note, lang)
+  insert into public.orders (code, name, phone, from_cur, to_cur, amount, rate, to_amount, method, want_date, note, lang, want_rate, want_base, want_quote)
   values (v_code, v_name, v_phone, v_from, v_to, v_amt, v_rate, v_out,
-          left(p ->> 'method', 40), left(p ->> 'date', 20), left(p ->> 'note', 500), left(p ->> 'lang', 5));
+          left(p ->> 'method', 40), left(p ->> 'date', 20), left(p ->> 'note', 500), left(p ->> 'lang', 5),
+          v_want, case when v_want is null then null else v_wb end, case when v_want is null then null else v_wq end);
   return jsonb_build_object('code', v_code, 'rate', v_rate, 'to_amount', v_out);
 end $$;
 
@@ -199,7 +213,8 @@ create or replace function public.order_status(p_code text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('code', code, 'status', status, 'created_at', created_at,
            'from_cur', from_cur, 'to_cur', to_cur, 'amount', amount, 'rate', rate,
-           'to_amount', to_amount, 'admin_note', admin_note)
+           'to_amount', to_amount, 'admin_note', admin_note,
+           'want_rate', want_rate, 'want_base', want_base, 'want_quote', want_quote, 'updated_at', updated_at)
     from public.orders where code = upper(trim(p_code)) limit 1;
 $$;
 
