@@ -591,7 +591,7 @@ const L={
     ok:"预约成功！",code:"订单号",keep:"请保存订单号，用它随时查询进度。我们会尽快联系你。",again:"再预约一笔",my:"我的订单",lookup:"查询订单",lookupPh:"输入订单号",check:"查询",notfound:"没有找到这个订单号",reply:"我们的回复",
     st:{new:"待确认",confirmed:"已确认",done:"已完成",cancelled:"已取消",rejected:"未接受"},contact:"联系我们",
     want:"期望汇率（可选）",wantHint:"想要更好的汇率可以填，我们会回复接受或不接受",wantGet:"按期望汇率可得",needOk:"需我们确认",newReply:"你的订单有新回复",see:"查看",yourWant:"期望",copy:"复制",copied:"已复制",
-    disc:"汇率仅供参考，以我们确认的订单为准。",preview:"这是客户看到的页面（预览）",back:"返回后台",noconv:"暂无这个方向的汇率",
+    disc:"汇率仅供参考，以我们确认的订单为准。",preview:"这是客户看到的页面（预览）· 在这里提交的预约是真实订单，可以用来测试",back:"返回后台",noconv:"暂无这个方向的汇率",
     hello:["你好！","欢迎~","换汇吗？"],login:"内部管理登录",
     err:{missing_contact:"请填写姓名和电话",bad_amount:"请输入正确的金额",no_rate:"这个方向暂时不能预约，请直接联系我们",bad_currency:"请选择两种不同的币种",busy:"现在提交的人太多，请稍后再试",fail:"提交失败，请检查网络后重试，或直接联系我们"}},
   ru:{brandSub:"юань · тенге · доллар",eyebrow:"CNY ⇄ KZT · обмен в обе стороны",h1a:"Юань ⇄ Тенге",h1b:"обмен в обе стороны, заявка онлайн",
@@ -604,7 +604,7 @@ const L={
     ok:"Заявка принята!",code:"Номер заявки",keep:"Сохраните номер — по нему можно проверить статус. Мы скоро свяжемся с вами.",again:"Новая заявка",my:"Мои заявки",lookup:"Проверить заявку",lookupPh:"Номер заявки",check:"Проверить",notfound:"Заявка не найдена",reply:"Наш ответ",
     st:{new:"Ожидает",confirmed:"Подтверждена",done:"Выполнена",cancelled:"Отменена",rejected:"Не принята"},contact:"Контакты",
     want:"Желаемый курс (необязательно)",wantHint:"Хотите другой курс — укажите, мы ответим: принимаем или нет",wantGet:"По желаемому курсу",needOk:"после нашего подтверждения",newReply:"По вашей заявке есть ответ",see:"Посмотреть",yourWant:"желаемый",copy:"Копировать",copied:"Скопировано",
-    disc:"Курс справочный, окончательный — в подтверждённой заявке.",preview:"Так страницу видят клиенты (предпросмотр)",back:"Вернуться",noconv:"Нет курса для этого направления",
+    disc:"Курс справочный, окончательный — в подтверждённой заявке.",preview:"Так страницу видят клиенты (предпросмотр) · заявка отсюда — настоящая",back:"Вернуться",noconv:"Нет курса для этого направления",
     hello:["Сәлем!","Привет!","Обмен?"],login:"Вход для персонала",
     err:{missing_contact:"Укажите имя и телефон",bad_amount:"Введите корректную сумму",no_rate:"Это направление сейчас недоступно, свяжитесь с нами",bad_currency:"Выберите две разные валюты",busy:"Слишком много заявок, попробуйте чуть позже",fail:"Не удалось отправить. Проверьте интернет или свяжитесь с нами"}}
 };
@@ -732,7 +732,7 @@ function orderSection(P,T,preview){
       <div class="field full"><label for="of-note">${esc(T.note)}</label><input id="of-note" value="${esc(OF.note)}"></div>
     </div>
     <div class="err" id="of-err" ${OF.err?"":"hidden"}>${esc(OF.err)}</div>
-    <button class="btn gold big" type="submit" id="of-submit" ${OF.sending||preview?"disabled":""}>${esc(OF.sending?T.sending:T.submit)} ✨</button>
+    <button class="btn gold big" type="submit" id="of-submit" ${OF.sending?"disabled":""}>${esc(OF.sending?T.sending:T.submit)} ✨</button>
   </form>`;
 }
 function myOrdersSection(T){
@@ -766,7 +766,9 @@ async function submitOrder(){
   OF.sending=true;OF.err="";render();
   try{
     const wp=dealPair(OF.from,OF.to),want=num(OF.want)>0?{want_rate:num(OF.want),want_base:wp.b,want_quote:wp.q}:{};
-    const d=await q(sb.rpc("place_order",{p:{...want,from:OF.from,to:OF.to,amount:num(OF.amount),name:OF.name.trim(),phone:OF.phone.trim(),method:T.methods[OF.method],date:OF.date,note:OF.note.trim(),lang:S.lang}}));
+    const call=q(sb.rpc("place_order",{p:{...want,from:OF.from,to:OF.to,amount:num(OF.amount),name:OF.name.trim(),phone:OF.phone.trim(),method:T.methods[OF.method],date:OF.date,note:OF.note.trim(),lang:S.lang}}));
+    // never leave the button stuck on "正在提交…" when the network hangs
+    const d=await Promise.race([call,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),25000))]);
     OF.result=d;OF.sending=false;MY=[d.code,...MY.filter(c=>c!==d.code)].slice(0,20);lsSet("boli-myorders",JSON.stringify(MY));
     myStatus.set(d.code,{code:d.code,status:"new",from_cur:OF.from,to_cur:OF.to,amount:num(OF.amount),to_amount:d.to_amount,...(want.want_rate?want:{})});
     SEEN[d.code]=seenKey(myStatus.get(d.code));lsSet("boli-myseen",JSON.stringify(SEEN));OF.want="";
@@ -808,7 +810,7 @@ function bindPublic(){
   const f=$("#orderForm");
   if(f){
     f.oninput=()=>{readOF();updateQuote()};f.onchange=()=>{readOF();updateQuote()};
-    f.onsubmit=e=>{e.preventDefault();if(!S.preview)submitOrder()};
+    f.onsubmit=e=>{e.preventDefault();submitOrder()};
     $("#of-swap").onclick=()=>{readOF();[OF.from,OF.to]=[OF.to,OF.from];render();$("#of-amount")?.focus()};
     document.querySelectorAll(".qdir").forEach(b=>b.onclick=()=>{readOF();OF.from=b.dataset.qf;OF.to=b.dataset.qt;render()});
     updateQuote();
