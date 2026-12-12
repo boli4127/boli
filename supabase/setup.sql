@@ -195,10 +195,11 @@ begin
   end if;
   v_rate := public.quote_rate(v_from, v_to);
   if v_rate is null then raise exception 'no_rate'; end if;
-  v_rate := round(v_rate, 8);
-  v_out := round(v_amt * v_rate, 2);
+  v_out := round(v_amt * v_rate, 2);   -- same rounding as the website shows
+  v_rate := round(v_rate, 12);
   loop
-    v_code := upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 8));
+    -- 不用 pgcrypto（Supabase 把它装在 extensions 里，这个函数找不到）
+    v_code := upper(substr(md5(random()::text || clock_timestamp()::text || v_phone), 1, 8));
     exit when not exists (select 1 from public.orders where code = v_code);
   end loop;
   insert into public.orders (code, name, phone, from_cur, to_cur, amount, rate, to_amount, method, want_date, note, lang, want_rate, want_base, want_quote)
