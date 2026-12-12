@@ -47,6 +47,8 @@
 - 网站订单在「待处理」时可以逐单改汇率（`data-orate`），客户得的金额自动重算。
 - 记账表单的客户选择器（`renderPicker` / `pickClient`）：搜索、选择、添加新客户。客户卡片点开是**客户档案**（`openClientDetail`）：全部账目 + 网站订单（按名字或电话匹配）+ 汇总 + 为TA记一笔。
 - 订单的**期望汇率**：`orders.want_rate/want_base/want_quote`（1 base = rate quote）。后台订单卡片 `wantBox()`：「✓ 接受期望汇率」= 按期望重算 `rate/to_amount`、状态 `confirmed`；「✕ 不接受」= 状态 `rejected`。两者都自动写一段客户语言（中/俄）的回复到 `admin_note`（`orderMsg()`，老板可改），客户在网站「我的订单」看到（每 60 秒自动刷新，有新回复显示横幅和 NEW），后台还有「WhatsApp 通知客户」按钮（`wa.me` 链接，带好消息内容）。
+- **Supabase 的 pgcrypto 装在 `extensions` schema**，`search_path = public` 的函数里不能用 `gen_random_bytes`（2026-12 曾导致所有下单失败）；订单号用 `md5(random()...)`。本地测试要模仿：`create extension pgcrypto schema extensions`。
+- 后台的「客户页面」预览里也**可以提交预约**（是真实订单，方便老板测试；老板的 iPad 已登录，打开网站直接进后台，只能用预览看客户页）。下单请求超过 25 秒没回应会提示失败。
 - `num()` 规则：单个逗号 = 小数点（70,5 → 70.5）；多个逗号或同时有点 = 千位分隔。
 - 订单「完成并记账」= 生成一笔 fx：`currency`=客户要的币种（我们付出），`toCurrency`=客户付的币种（我们收进）。
 
